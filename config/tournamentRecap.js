@@ -6,7 +6,7 @@
 
 // Se publica en cada contexto y se guarda en `generation.contextVersion`. Subirla
 // cuando cambie la forma del contexto.
-const CONTEXT_VERSION = "tournament-recap-5"
+const CONTEXT_VERSION = "tournament-recap-6"
 
 // `pending`
 const DEFAULT_PENDING_WINDOW_DAYS = 7
@@ -80,12 +80,37 @@ const BASE_IMPORTANCE = {
     final: 5,
 }
 
+// Partidos destacados (`highlights`): mismo criterio que el recap diario.
+//   peso de la etapa x 100 x (45% sorpresa + 20% margen + 35% calidad del cruce)
+//   + bonus por cruce cerrado (solo eliminación a partido único).
+// - sorpresa: 1 - probabilidad previa del ganador.
+// - margen: diferencia de gol, con tope `HIGHLIGHT_MARGIN_CAP`.
+// - calidad: promedio entre el Elo promedio de los dos jugadores (en la escala
+//   del Elo previo más bajo y más alto del torneo) y el overall promedio de los
+//   dos equipos (en `HIGHLIGHT_OVERALL_SCALE`).
+// La final pesa más que el resto, pero no queda primera por regla.
+const HIGHLIGHT_WEIGHTS = { surprise: 0.45, margin: 0.2, quality: 0.35 }
+const HIGHLIGHT_MARGIN_CAP = 6
+const HIGHLIGHT_ROUND_WEIGHT = {
+    round_of_32: 1.1,
+    round_of_16: 1.15,
+    quarterfinal: 1.25,
+    semifinal: 1.35,
+    final: 1.5,
+}
+// Etapas sin ronda de playoff (o un playoff con una ronda que no está arriba).
+const HIGHLIGHT_STAGE_WEIGHT = { regular: 1, playin: 1.05, playoff: 1.15 }
+const HIGHLIGHT_OVERALL_SCALE = { min: 60, max: 90 }
+const HIGHLIGHT_CLOSE_BONUS = { penalties: 15, oneGoal: 8 }
+const HIGHLIGHTS_MAX = 5
+// Sorpresas (`surprises`): los partidos con `upset`, de la mayor a la menor.
+const SURPRISES_MAX = 5
 // Secciones `##` que debe tener el Markdown. Cada elemento es una lista de
 // alternativas: alcanza con que esté una; la primera es el título canónico (el
 // que muestran los mensajes de error). "En la historia" es el nombre anterior
 // de "Salón de la fama" y se sigue aceptando. Opcionales (se piden en el prompt
-// pero no se exigen): "Cómo se jugó", "Partidos destacados", "Números del
-// torneo", "El Elo del torneo".
+// pero no se exigen): "Cómo se jugó", "Partidos destacados", "Sorpresas",
+// "Números del torneo", "El Elo del torneo".
 const REQUIRED_RECAP_SECTIONS = {
     always: [["El campeón"], ["Salón de la fama", "En la historia"]],
     regular: ["Fase regular", "Fase de grupos"],
@@ -244,6 +269,13 @@ module.exports = {
     DEFAULT_PENDING_LIMIT,
     DEFAULT_PENDING_WINDOW_DAYS,
     FACTS_MAX,
+    HIGHLIGHT_CLOSE_BONUS,
+    HIGHLIGHT_MARGIN_CAP,
+    HIGHLIGHT_OVERALL_SCALE,
+    HIGHLIGHT_ROUND_WEIGHT,
+    HIGHLIGHT_STAGE_WEIGHT,
+    HIGHLIGHT_WEIGHTS,
+    HIGHLIGHTS_MAX,
     LEADER_CHANGES_MIN,
     LEAGUE_PROGRESS_MIN_MATCHES,
     LONG_LOSING_STREAK_MIN,
@@ -256,6 +288,7 @@ module.exports = {
     REQUIRED_RECAP_SECTIONS,
     STANDINGS_OVERPERFORMANCE_MIN_POINTS,
     STANDINGS_PROGRESS_MARKS,
+    SURPRISES_MAX,
     TEAM_STATS_MIN_MATCHES,
     TITLE_RACE_LAST_MATCHES,
     UPSET_WINNER_EXPECTED_MAX,

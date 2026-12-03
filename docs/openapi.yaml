@@ -5701,7 +5701,7 @@ components:
                     type: boolean
                 contextVersion:
                     type: string
-                    example: tournament-recap-5
+                    example: tournament-recap-6
                 detail:
                     type: string
                     enum: [compact, full]
@@ -5940,6 +5940,33 @@ components:
                                         additionalProperties: true
                                     text:
                                         type: string
+                        highlights:
+                            type: array
+                            description: >-
+                                Partidos más destacados del torneo (hasta 5),
+                                de mayor a menor. El puntaje combina la ronda
+                                (la final pesa más, pero no queda primera por
+                                regla), la sorpresa según el modelo, el margen,
+                                la calidad del cruce (Elo promedio de los
+                                jugadores y overall promedio de los equipos) y
+                                un bonus por cruce de partido único cerrado
+                                (penales o un gol). Solo partidos válidos
+                                entre jugadores distintos. Cada uno: `rank`,
+                                `seq` (el partido en `matches`, que siempre
+                                está también en `compact`), `stage` y `round`.
+                            items:
+                                type: object
+                                required: [rank, seq, stage, round]
+                        surprises:
+                            type: array
+                            description: >-
+                                Sorpresas del torneo según el modelo (hasta 5),
+                                de la mayor a la menor: ganó el lado con menos
+                                de 30 % de puntaje esperado, sin lados
+                                provisorios. Mismos campos que `highlights`.
+                            items:
+                                type: object
+                                required: [rank, seq, stage, round]
                         dataQuality:
                             type: object
                             description: >-

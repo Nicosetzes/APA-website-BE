@@ -10,9 +10,9 @@ const {
     RATING_MOVE_MIN_DELTA,
     STANDINGS_OVERPERFORMANCE_MIN_POINTS,
     TEAM_STATS_MIN_MATCHES,
-    UPSET_WINNER_EXPECTED_MAX,
 } = require("../../config/tournamentRecap")
 const { round } = require("../../service/playerRatings/presentation")
+const { surpriseEntries } = require("./highlights")
 
 const ROUND_LABELS = {
     round_of_32: "16avos de final",
@@ -230,19 +230,9 @@ const finalSummaryFact = ({ result }) => {
 }
 
 const upsetFacts = ({ entries }) => {
-    const upsets = entries
-        .filter(
-            (entry) =>
-                entry.valid &&
-                // Con un lado provisorio (pocos partidos previos) las
-                // probabilidades no son confiables: no es un batacazo.
-                entry.p1.provisional !== true &&
-                entry.p2.provisional !== true &&
-                entry.upset === true &&
-                entry.expectedWinner !== null &&
-                entry.expectedWinner < UPSET_WINNER_EXPECTED_MAX
-        )
-        .sort((a, b) => a.expectedWinner - b.expectedWinner || a.seq - b.seq)
+    // Mismo criterio que `surprises`: con un lado provisorio (pocos partidos
+    // previos) las probabilidades no son confiables y no es un batacazo.
+    const upsets = surpriseEntries(entries)
     const facts = []
 
     if (upsets.length === 0) return facts

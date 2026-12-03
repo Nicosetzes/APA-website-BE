@@ -22,7 +22,12 @@ const { buildBracket } = require("./bracket")
 const { buildDataQuality } = require("./dataQuality")
 const { buildFacts } = require("./facts")
 const { buildHeadToHead } = require("./headToHead")
-const { buildMatchEntries, selectMatches } = require("./matchLog")
+const { buildHighlights, buildSurprises } = require("./highlights")
+const {
+    buildMatchEntries,
+    markNotableRegulars,
+    selectMatches,
+} = require("./matchLog")
 const { buildPlayerStats } = require("./playerStats")
 const { buildRatingMovement } = require("./ratingMovement")
 const { buildStandingsProgress } = require("./standingsProgress")
@@ -260,6 +265,14 @@ const createGetTournamentRecapContext = (dependencies = {}) => {
             }
             return null
         }
+        const highlights = buildHighlights(entries)
+        const surprises = buildSurprises(entries)
+        // Los partidos que citan `highlights` y `surprises` siempre entran en
+        // `compact`.
+        markNotableRegulars(
+            entries,
+            new Set([...highlights, ...surprises].map(({ seq }) => seq))
+        )
         const { matches: selectedMatches, matchesOmitted } = selectMatches(
             entries,
             detail
@@ -328,6 +341,8 @@ const createGetTournamentRecapContext = (dependencies = {}) => {
             headToHead,
             titleContext,
             facts,
+            highlights,
+            surprises,
             dataQuality,
         }
         const contextHash = crypto

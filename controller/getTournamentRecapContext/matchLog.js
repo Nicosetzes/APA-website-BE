@@ -168,16 +168,30 @@ const buildMatchEntries = ({
         }
     })
 
-    // Regulares destacados: importancia >= 2, los mejores por importancia y,
-    // a igual importancia, los primeros jugados. Un `valid: false` nunca se
-    // destaca (no cuenta como partido para las estadísticas).
-    const regularCandidates = entries
+    return markNotableRegulars(entries)
+}
+
+// Regulares que entran en `compact`. Primero los de `mustInclude` (seqs que el
+// contexto cita, como los destacados y las sorpresas) y después, hasta
+// `COMPACT_REGULAR_MATCH_LIMIT`, los de importancia >= 2: los mejores por
+// importancia y, a igual importancia, los primeros jugados. Un `valid: false`
+// nunca se destaca (no cuenta como partido para las estadísticas).
+const markNotableRegulars = (entries, mustInclude = new Set()) => {
+    const regular = entries.filter(({ stage }) => stage === "regular")
+    for (const entry of regular) entry.notable = false
+
+    const forced = regular.filter(
+        ({ seq, valid }) => valid && mustInclude.has(seq)
+    )
+    for (const entry of forced) entry.notable = true
+
+    const regularCandidates = regular
         .filter(
-            ({ stage, importance, valid }) =>
-                stage === "regular" && valid && importance >= 2
+            ({ importance, valid, notable }) =>
+                valid && !notable && importance >= 2
         )
         .sort((a, b) => b.importance - a.importance || a.seq - b.seq)
-        .slice(0, COMPACT_REGULAR_MATCH_LIMIT)
+        .slice(0, Math.max(0, COMPACT_REGULAR_MATCH_LIMIT - forced.length))
 
     for (const entry of regularCandidates) entry.notable = true
 
@@ -214,6 +228,7 @@ const selectMatches = (entries, detail) => {
 module.exports = {
     buildMatchEntries,
     buildOdds,
+    markNotableRegulars,
     selectMatches,
     serializeEntry,
 }

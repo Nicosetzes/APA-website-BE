@@ -237,6 +237,8 @@ test("the context of a pure league has the documented keys and null stage blocks
         "headToHead",
         "titleContext",
         "facts",
+        "highlights",
+        "surprises",
         "dataQuality",
     ])
 
@@ -259,7 +261,7 @@ test("the context of a pure league has the documented keys and null stage blocks
         key: "league",
         label: "Liga",
     })
-    assert.equal(body.contextVersion, "tournament-recap-5")
+    assert.equal(body.contextVersion, "tournament-recap-6")
     assert.deepEqual(Object.keys(data.ratingMovement), [
         "scope",
         "players",
