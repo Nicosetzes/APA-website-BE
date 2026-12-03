@@ -1154,11 +1154,19 @@ test("rating facts: gainer, loser, overtakes and new peaks", () => {
                     player: players[0].player,
                     passed: players[1].player,
                     atMatchId: "m1",
+                    heldAtEnd: true,
+                },
+                {
+                    player: players[1].player,
+                    passed: players[0].player,
+                    atMatchId: "m2",
+                    heldAtEnd: false,
                 },
                 {
                     player: players[0].player,
                     passed: players[1].player,
-                    atMatchId: "m2",
+                    atMatchId: "m3",
+                    heldAtEnd: true,
                 },
             ],
         }),
@@ -1179,12 +1187,41 @@ test("rating facts: gainer, loser, overtakes and new peaks", () => {
         find(list, "rating_biggest_loser").text,
         /Max fue quien más Elo perdió en el torneo: -12.3/
     )
-    // Una sola mención por pareja, con el último partido.
+    // Una sola mención por pareja (en cualquier sentido), con el último
+    // adelantamiento, y aclara que es el ranking general.
     const overtake = find(list, "leaderboard_overtake")
 
-    assert.match(overtake.text, /Nico pasó a Max/)
-    assert.match(overtake.text, /cambios de Elo de los partidos del torneo/)
-    assert.deepEqual(overtake.matchIds, ["m2"])
+    assert.equal(
+        overtake.text,
+        "En el ranking general hubo adelantamientos en partidos del torneo: Nico pasó a Max y terminó el torneo por encima."
+    )
+    assert.deepEqual(overtake.matchIds, ["m3"])
+    assert.deepEqual(overtake.data.overtakes, [
+        { player: "Nico", passed: "Max", heldAtEnd: true },
+    ])
+
+    // Si al cierre el adelantado volvió a estar arriba, el texto lo dice.
+    const undone = find(
+        facts({
+            ratingMovement: movement({
+                players,
+                overtakes: [
+                    {
+                        player: players[1].player,
+                        passed: players[0].player,
+                        atMatchId: "m4",
+                        heldAtEnd: false,
+                    },
+                ],
+            }),
+        }),
+        "leaderboard_overtake"
+    )
+
+    assert.match(
+        undone.text,
+        /Max pasó a Nico, pero al cierre del torneo Nico volvió a estar arriba/
+    )
     const peak = find(list, "new_peak_rating")
 
     assert.match(

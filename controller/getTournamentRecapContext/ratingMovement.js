@@ -1,27 +1,46 @@
 const { rankPlayers } = require("../../service/playerRatings")
 const { round } = require("../../service/playerRatings/presentation")
 
-// `delta`, `bestCumulativeDelta`, `worstCumulativeDelta`, `biggestGainer`,
-// `biggestLoser` y `overtakes` salen SOLO de los eventos de rating de los
-// partidos de este torneo. Los campos `global*` y `leaderboard` son del ranking
+// `delta`, `bestCumulativeDelta`, `worstCumulativeDelta`, `biggestGainer` y
+// `biggestLoser` salen SOLO de los eventos de rating de los partidos de este
+// torneo. Los campos `global*`, `leaderboard` y `overtakes` son del ranking
 // global y pueden incluir partidos de otros torneos jugados en el medio.
 const SCOPE =
-    "delta (lo que el jugador ganó o perdió de Elo en este torneo), bestCumulativeDelta y worstCumulativeDelta (el punto más alto y el más bajo de ese delta acumulado, desde 0 al empezar el torneo), biggestGainer, biggestLoser y overtakes se calculan solo con los cambios de Elo de los partidos de este torneo. globalRatingBeforeFirstMatch, globalRatingAfterLastMatch, globalPeakRating y leaderboard son del ranking global: pueden incluir partidos de otros torneos jugados en el medio y no son lo que el jugador ganó o perdió en este torneo."
+    "delta (lo que el jugador ganó o perdió de Elo en este torneo), bestCumulativeDelta y worstCumulativeDelta (el punto más alto y el más bajo de ese delta acumulado, desde 0 al empezar el torneo), biggestGainer y biggestLoser se calculan solo con los cambios de Elo de los partidos de este torneo. globalRatingBeforeFirstMatch, globalRatingAfterLastMatch, globalPeakRating y leaderboard son del ranking global: pueden incluir partidos de otros torneos jugados en el medio y no son lo que el jugador ganó o perdió en este torneo. overtakes son adelantamientos reales en el ranking global que ocurrieron en un partido de este torneo (con los ratings de ese momento, que incluyen lo jugado en otros torneos); heldAtEnd dice si el que adelantó seguía arriba al cerrar el torneo."
 
 const MAX_OVERTAKES = 10
 
-// Adelantamientos en el ranking de Elo según el torneo: se parte del rating
-// previo al torneo de cada jugador y se le suman solo los cambios de Elo de los
-// partidos del torneo, en orden (los partidos de otros torneos no cuentan). Un
-// jugador que ya estaba rankeado adelanta a otro cuando estaba estrictamente por
-// debajo y, tras el partido, queda estrictamente por encima. Quien entra al
-// ranking en este torneo no adelanta ni es adelantado al entrar.
-const findOvertakes = ({ before, events, nameOf }) => {
+// Adelantamientos en el ranking global real que ocurrieron en un partido del
+// torneo. Se reproduce el ranking desde justo antes del primer partido del
+// torneo hasta su último partido con TODOS los eventos (también los de otros
+// torneos jugados en el medio), así que cada comparación usa los ratings reales
+// de ese momento. Solo un partido del torneo puede producir un adelantamiento:
+// un jugador que ya estaba rankeado adelanta a otro cuando estaba estrictamente
+// por debajo y, tras el partido, queda estrictamente por encima. Quien entra al
+// ranking en ese partido no adelanta ni es adelantado al entrar.
+//
+// `heldAtEnd`: al terminar el último partido del torneo, el que adelantó sigue
+// estrictamente por encima del adelantado. Se devuelven los últimos
+// `MAX_OVERTAKES`, en orden cronológico.
+const findOvertakes = ({
+    before,
+    timeline,
+    matchIds,
+    firstTime,
+    lastTime,
+    nameOf,
+}) => {
     const ratings = new Map(
         [...before.values()].map((player) => [player.id, player.rating])
     )
+    const window = timeline.events.filter(
+        (event) =>
+            event.time !== null &&
+            event.time >= firstTime &&
+            event.time <= lastTime
+    )
     const knownNames = new Map()
-    for (const { p1, p2 } of events) {
+    for (const { p1, p2 } of window) {
         knownNames.set(p1.id, p1.name)
         knownNames.set(p2.id, p2.name)
     }
@@ -29,17 +48,13 @@ const findOvertakes = ({ before, events, nameOf }) => {
         nameOf({ id, name: knownNames.get(id) ?? before.get(id)?.name ?? id })
     const overtakes = []
 
-    for (const event of events) {
+    for (const event of window) {
         const previous = new Map(ratings)
 
-        ratings.set(
-            event.p1.id,
-            (ratings.get(event.p1.id) ?? event.p1.before) + event.delta
-        )
-        ratings.set(
-            event.p2.id,
-            (ratings.get(event.p2.id) ?? event.p2.before) - event.delta
-        )
+        ratings.set(event.p1.id, event.p1.before + event.delta)
+        ratings.set(event.p2.id, event.p2.before - event.delta)
+
+        if (event.matchId === null || !matchIds.has(event.matchId)) continue
 
         for (const side of [event.p1, event.p2]) {
             if (!previous.has(side.id)) continue
@@ -61,7 +76,11 @@ const findOvertakes = ({ before, events, nameOf }) => {
         }
     }
 
-    return overtakes
+    return overtakes.slice(-MAX_OVERTAKES).map((overtake) => ({
+        ...overtake,
+        heldAtEnd:
+            ratings.get(overtake.player.id) > ratings.get(overtake.passed.id),
+    }))
 }
 
 // Movimiento de Elo del torneo por jugador. Usa el timeline del motor de
@@ -176,10 +195,17 @@ const buildRatingMovement = ({ timeline, matchIds, nameOf }) => {
         players,
         biggestGainer: gainer ? gainer.player : null,
         biggestLoser: loser ? loser.player : null,
-        overtakes: findOvertakes({ before, events, nameOf }).slice(
-            0,
-            MAX_OVERTAKES
-        ),
+        // Sin fechas en todos los partidos no hay un "antes" confiable.
+        overtakes: datedAll
+            ? findOvertakes({
+                  before,
+                  timeline,
+                  matchIds,
+                  firstTime,
+                  lastTime,
+                  nameOf,
+              })
+            : [],
     }
 }
 

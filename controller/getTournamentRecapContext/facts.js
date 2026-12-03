@@ -840,31 +840,39 @@ const ratingFacts = ({ ratingMovement }) => {
         )
     }
 
-    // Una sola mención por pareja, con el último adelantamiento.
+    // Una sola mención por pareja (en cualquier sentido), con su último
+    // adelantamiento. Son adelantamientos reales del ranking general que
+    // ocurrieron en partidos del torneo.
     const lastByPair = new Map()
     for (const overtake of ratingMovement.overtakes) {
-        lastByPair.set(`${overtake.player.id}|${overtake.passed.id}`, overtake)
+        const pair = [overtake.player.id, overtake.passed.id].sort().join("|")
+        lastByPair.delete(pair)
+        lastByPair.set(pair, overtake)
     }
-    const overtakes = [...lastByPair.values()].slice(0, 3)
+    const overtakes = [...lastByPair.values()].slice(-3)
+    const overtakeText = ({ player, passed, heldAtEnd }) =>
+        heldAtEnd
+            ? `${player.name} pasó a ${passed.name} y terminó el torneo por encima`
+            : `${player.name} pasó a ${passed.name}, pero al cierre del torneo ${passed.name} volvió a estar arriba`
 
     if (overtakes.length > 0) {
         facts.push(
             makeFact(
                 "leaderboard_overtake",
                 3,
-                `Con los cambios de Elo de los partidos del torneo hubo adelantamientos en el ranking de Elo: ${overtakes
-                    .map(
-                        ({ player, passed }) =>
-                            `${player.name} pasó a ${passed.name}`
-                    )
+                `En el ranking general hubo adelantamientos en partidos del torneo: ${overtakes
+                    .map(overtakeText)
                     .join("; ")}.`,
                 {
                     matchIds: overtakes.map(({ atMatchId }) => atMatchId),
                     data: {
-                        overtakes: overtakes.map(({ player, passed }) => ({
-                            player: player.name,
-                            passed: passed.name,
-                        })),
+                        overtakes: overtakes.map(
+                            ({ player, passed, heldAtEnd }) => ({
+                                player: player.name,
+                                passed: passed.name,
+                                heldAtEnd,
+                            })
+                        ),
                     },
                 }
             )

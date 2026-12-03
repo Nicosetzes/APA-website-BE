@@ -340,9 +340,10 @@ test("matches from other tournaments played in the middle never add to the tourn
     )
 })
 
-test("overtakes replay only the tournament deltas on top of the rating before the tournament", () => {
-    // Un partido ajeno en el medio mueve el rating global de Leo y de Max, pero
-    // los adelantamientos se calculan solo con los deltas del torneo.
+test("overtakes use the real global ranking, other tournaments included", () => {
+    // Un partido ajeno en el medio mueve el rating global de Leo y de Max: los
+    // adelantamientos se miden con los ratings reales de cada momento, pero
+    // solo un partido del torneo puede producirlos.
     const extra = mkMatch({
         n: 102.5,
         tournamentId: "otro",
@@ -358,40 +359,101 @@ test("overtakes replay only the tournament deltas on top of the rating before th
     const timeline = buildTimeline([...previousMatches(), ...matches, extra])
     const result = buildRatingMovement({ timeline, matchIds: ids, nameOf })
     const events = timeline.events.filter(({ matchId }) => ids.has(matchId))
+    const first = events[0].time
+    const last = events[events.length - 1].time
     const ratings = new Map(
-        [...timeline.snapshotAt(events[0].time).values()].map(
-            ({ id, rating }) => [id, rating]
-        )
+        [...timeline.snapshotAt(first).values()].map(({ id, rating }) => [
+            id,
+            rating,
+        ])
     )
-    let expectedMatchId = null
+    const expected = []
 
-    for (const event of events) {
-        const wasBelow = ratings.get(NICO.id) < ratings.get(LEO.id)
+    for (const event of timeline.events) {
+        if (event.time === null || event.time < first || event.time > last)
+            continue
+        const previous = new Map(ratings)
 
-        ratings.set(
-            event.p1.id,
-            (ratings.get(event.p1.id) ?? event.p1.before) + event.delta
-        )
-        ratings.set(
-            event.p2.id,
-            (ratings.get(event.p2.id) ?? event.p2.before) - event.delta
-        )
-
-        if (
-            expectedMatchId === null &&
-            wasBelow &&
-            ratings.get(NICO.id) > ratings.get(LEO.id)
-        ) {
-            expectedMatchId = event.matchId
+        ratings.set(event.p1.id, event.p1.before + event.delta)
+        ratings.set(event.p2.id, event.p2.before - event.delta)
+        if (!ids.has(event.matchId)) continue
+        for (const side of [event.p1, event.p2]) {
+            if (!previous.has(side.id)) continue
+            for (const [otherId, prior] of previous) {
+                if (
+                    otherId !== side.id &&
+                    previous.get(side.id) < prior &&
+                    ratings.get(side.id) > ratings.get(otherId)
+                ) {
+                    expected.push([side.id, otherId, event.matchId])
+                }
+            }
         }
     }
 
-    const nicoPassedLeo = result.overtakes.find(
-        ({ player, passed }) => player.name === "Nico" && passed.name === "Leo"
+    assert.ok(expected.length > 0)
+    assert.deepEqual(
+        result.overtakes.map(({ player, passed, atMatchId }) => [
+            player.id,
+            passed.id,
+            atMatchId,
+        ]),
+        expected
     )
+    // Ningún adelantamiento cae en el partido ajeno.
+    assert.ok(result.overtakes.every(({ atMatchId }) => ids.has(atMatchId)))
+    for (const overtake of result.overtakes) {
+        assert.equal(
+            overtake.heldAtEnd,
+            ratings.get(overtake.player.id) > ratings.get(overtake.passed.id)
+        )
+    }
+})
 
-    assert.ok(expectedMatchId)
-    assert.equal(nicoPassedLeo.atMatchId, expectedMatchId)
+test("an overtake that exists only with the tournament deltas is not reported", () => {
+    // Antes del torneo Nico está arriba de Leo por poco. En el torneo Leo gana
+    // más Elo que Nico, pero en otro torneo jugado en el medio Leo pierde
+    // mucho: en el ranking real nunca lo pasa.
+    const tournamentId = "torneo"
+    const rows = []
+    let n = 0
+    const add = (tid, p1, t1, s1, p2, t2, s2) => {
+        n += 1
+        rows.push(mkMatch({ n, tournamentId: tid, p1, t1, s1, p2, t2, s2 }))
+    }
+    for (let i = 0; i < 12; i++) add("previo", NICO, T.nico, 1, MAX, T.max, 0)
+    for (let i = 0; i < 12; i++) add("previo", LEO, T.leo, 1, MAX, T.max, 0)
+    // Torneo: Leo le gana a Max tres veces; en el medio pierde 4 en otro torneo.
+    add(tournamentId, LEO, T.leo, 3, MAX, T.max, 0)
+    for (let i = 0; i < 4; i++) add("otro", LEO, T.leo, 0, LUCHO, T.lucho, 4)
+    add(tournamentId, LEO, T.leo, 3, MAX, T.max, 0)
+    add(tournamentId, LEO, T.leo, 3, MAX, T.max, 0)
+    add(tournamentId, NICO, T.nico, 1, MAX, T.max, 1)
+
+    const ids = new Set(
+        rows
+            .filter(({ tournament }) => tournament.id === tournamentId)
+            .map(({ _id }) => String(_id))
+    )
+    const timeline = buildTimeline(rows)
+    const result = buildRatingMovement({ timeline, matchIds: ids, nameOf })
+    const leo = byName(result, "Leo")
+    const nico = byName(result, "Nico")
+
+    // Con solo los deltas del torneo Leo terminaría arriba de Nico...
+    assert.ok(
+        leo.globalRatingBeforeFirstMatch + leo.delta >
+            nico.globalRatingBeforeFirstMatch + nico.delta
+    )
+    // ...pero en el ranking real sigue abajo, así que no hay adelantamiento.
+    assert.ok(leo.globalRatingAfterLastMatch < nico.globalRatingAfterLastMatch)
+    assert.equal(
+        result.overtakes.some(
+            ({ player, passed }) =>
+                player.name === "Leo" && passed.name === "Nico"
+        ),
+        false
+    )
 })
 
 test("the data quality warning counts the other-tournament matches and says what they affect", () => {
