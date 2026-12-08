@@ -87,7 +87,7 @@ El término de equipo solo entra al puntaje esperado. El intercambio sigue siend
 5. Commitear el CSV y `data/teamRatings.json` juntos y desplegar BE y FE.
 6. Como cambia el JSON cambia el fingerprint: correr `npm run recompute:ratings -- --apply` después del deploy.
 
-FC 27 se cargó el 2026-11-24 con 25 equipos (Premier League y LaLiga) y el 2026-12-01 se sumaron 24 más (Serie A, Bundesliga, Ligue 1, Primeira Liga, Eredivisie y Süper Lig), 49 en total. Un equipo que no esté en el CSV no rompe nada: sus partidos se calculan como en la 1.0 hasta que se cargue.
+FC 27 se cargó el 2026-11-24 con 25 equipos (Premier League y LaLiga) y el 2026-12-01 se sumaron 24 más (Serie A, Bundesliga, Ligue 1, Primeira Liga, Eredivisie y Süper Lig). El 2026-12-08 se agregó la Fiorentina, 50 en total. Un equipo que no esté en el CSV no rompe nada: sus partidos se calculan como en la 1.0 hasta que se cargue.
 
 ### Qué no considera todavía
 
