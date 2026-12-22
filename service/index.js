@@ -46,6 +46,7 @@ const retrieveTournamentMatchesForRecap = require("./retrieveTournamentMatchesFo
 const retrieveTournamentsForStatistics = require("./retrieveTournamentsForStatistics")
 const retrieveTournamentsPendingRecap = require("./retrieveTournamentsPendingRecap")
 const retrieveUserByUserName = require("./retrieveUserByUserName")
+const retrieveYearReviewContext = require("./retrieveYearReviewContext")
 const processPlayoffSeriesResult = require("./processPlayoffSeriesResult")
 const removePlayoffSeriesResult = require("./removePlayoffSeriesResult")
 const playoffSeries = require("./playoffSeries")
@@ -99,6 +100,7 @@ module.exports = {
     retrieveTournamentsForStatistics,
     retrieveTournamentsPendingRecap,
     retrieveUserByUserName,
+    retrieveYearReviewContext,
     processPlayoffSeriesResult,
     removePlayoffSeriesResult,
     playoffSeries,

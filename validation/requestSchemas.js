@@ -13,6 +13,13 @@ const {
     PENDING_SCOPES,
     PENDING_STAGES,
 } = require("../config/assistant")
+const {
+    AWARD_KEYS,
+    FIRST_YEAR,
+    LAST_YEAR,
+    PLAYER_CAPTION_KEYS,
+    TEXT_LIMITS,
+} = require("../config/yearReview")
 const { assertDirectPlayoffGeometry } = require("../service/playoffSeries")
 const { GAME_VERSIONS } = require("../service/playerRatings/teamStrength")
 const {
@@ -292,6 +299,29 @@ const teamNameFilter = Joi.string().trim().min(1).max(100).allow("").optional()
 
 // Campos de `generation` (modelo, versiones y hash del contexto).
 const generationField = Joi.string().trim().min(1).max(100)
+
+const generationBody = Joi.object({
+    model: generationField.required(),
+    promptVersion: generationField.required(),
+    contextVersion: generationField.required(),
+    ratingVersion: generationField.required(),
+    drawModelVersion: generationField.required(),
+    contextHash: generationField.required(),
+}).unknown(false)
+
+const reviewYear = Joi.number().integer().min(FIRST_YEAR).max(LAST_YEAR)
+
+// Textos del resumen anual (`TEXT_LIMITS` de `config/yearReview.js`).
+const reviewText = (limit) => Joi.string().trim().min(1).max(limit)
+
+const playerCaptions = Joi.object(
+    Object.fromEntries(
+        PLAYER_CAPTION_KEYS.map((key) => [
+            key,
+            reviewText(TEXT_LIMITS.caption).required(),
+        ])
+    )
+).unknown(false)
 
 module.exports = {
     getMatches: {
@@ -605,6 +635,70 @@ module.exports = {
                 .required(),
             createdAt: Joi.date().iso().required(),
         }).unknown(false),
+    },
+    getYearReviewContext: {
+        params: emptyObject,
+        query: Joi.object({
+            year: Joi.number()
+                .integer()
+                .min(FIRST_YEAR)
+                .max(LAST_YEAR)
+                .required(),
+        }).unknown(false),
+        body: emptyObject,
+    },
+    postYearReview: {
+        params: emptyObject,
+        query: emptyObject,
+        body: Joi.object({
+            year: reviewYear.required(),
+            awards: Joi.object({
+                headline: reviewText(TEXT_LIMITS.headline).required(),
+                intro: reviewText(TEXT_LIMITS.intro).required(),
+                captions: Joi.object()
+                    .pattern(
+                        Joi.string().valid(...AWARD_KEYS),
+                        reviewText(TEXT_LIMITS.caption)
+                    )
+                    .required(),
+            })
+                .unknown(false)
+                .required(),
+            players: Joi.array()
+                .items(
+                    Joi.object({
+                        playerId: assistantPlayerId.required(),
+                        headline: reviewText(TEXT_LIMITS.headline).required(),
+                        intro: reviewText(TEXT_LIMITS.intro).required(),
+                        captions: playerCaptions.required(),
+                        closing: reviewText(TEXT_LIMITS.closing).required(),
+                    }).unknown(false)
+                )
+                .min(1)
+                .max(100)
+                .unique("playerId")
+                .required(),
+            generation: generationBody.required(),
+            createdAt: Joi.date().iso().required(),
+        }).unknown(false),
+    },
+    getYearReviews: {
+        params: emptyObject,
+        query: emptyObject,
+        body: emptyObject,
+    },
+    getYearReviewByYear: {
+        params: Joi.object({ year: reviewYear.required() }).unknown(false),
+        query: emptyObject,
+        body: emptyObject,
+    },
+    getPlayerYearReview: {
+        params: Joi.object({
+            year: reviewYear.required(),
+            playerId: assistantPlayerId.required(),
+        }).unknown(false),
+        query: emptyObject,
+        body: emptyObject,
     },
     getStatistics: {
         query: Joi.object({

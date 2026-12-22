@@ -88,6 +88,11 @@ const ALLOWLIST = [
         reason: "el test lanza un error con una URI ficticia (mongodb://u:p@h) para comprobar que el log no filtra credenciales",
     },
     {
+        file: "test/ratingsPeriodReadModel.test.js",
+        rule: "mongo-uri-con-credenciales",
+        reason: "el test lanza un error con una URI ficticia (mongodb://u:p@h) para comprobar que el log no filtra credenciales",
+    },
+    {
         file: "test/ratingsRankingReadModel.test.js",
         rule: "mongo-uri-con-credenciales",
         reason: "el test lanza un error con una URI ficticia (mongodb://u:p@h) para comprobar que el log no filtra credenciales",

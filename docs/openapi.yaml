@@ -3193,6 +3193,249 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/ErrorResponse"
+    /api/year-reviews/context:
+        get:
+            tags: [Recaps]
+            summary: Contexto del resumen anual ("Resumen APA" y "Premios APA") de un año
+            description: >-
+                Lo llama el workflow de n8n del resumen anual. El servidor
+                calcula todos los números del año (totales, rating, torneos,
+                cara a cara con "tu hijo" y "tu papá", rachas, equipos,
+                momentos, curiosidades, puestos, arquetipo y premios); el
+                modelo de lenguaje solo redacta. Lee el historial de ratings
+                cacheado, los usuarios, los torneos y los partidos.
+
+
+                Población: los eventos del motor de ratings (jugados, válidos,
+                dos jugadores distintos y goles enteros), la misma de
+                `/api/ratings/period` y `/api/ratings/history`. Un partido
+                definido por penales cuenta como empate para V/E/D, puntos y
+                rachas; los penales se informan aparte en `penalties`.
+
+
+                El año va del 1/1 a las 06:00 ART al 1/1 siguiente a las 06:00
+                ART (`period.dayBoundary`), igual que el corte del
+                daily-recap: la sesión nocturna del 31/12 es del año que
+                termina. Un partido con fecha sin hora (`day`, `month`,
+                `year`, `approx`) cuenta para el día calendario en que se cargó
+                (`dataQuality.nonExactDateMatches`) y uno sin fecha no cuenta
+                para ningún año (`dataQuality.undatedMatchesExcluded`).
+
+
+                Reciben resumen (`players`) los jugadores con al menos
+                `data.config.minMatches` partidos del año; el resto con algún
+                partido figura en `eligibility.ineligible`. "Tu hijo" es el
+                rival con al menos `data.config.headToHeadMinMatches` partidos
+                del año con el mayor saldo positivo (victorias - derrotas) y
+                "tu papá" el de saldo más negativo; `null` si no hay.
+
+
+                Se puede pedir cualquier año que ya empezó: el año en curso
+                sale como vista previa (`isPreview: true` y `period.asOf`, la
+                hora de la consulta). `meta.contextHash` es el sha256 del JSON
+                de `data` sin `period.asOf`, así que dos pedidos sin partidos
+                nuevos dan el mismo hash. Solo lectura.
+            security:
+                - recapSecret: []
+            parameters:
+                - in: query
+                  name: year
+                  required: true
+                  schema:
+                      type: integer
+                      minimum: 2016
+                      maximum: 2100
+            responses:
+                "200":
+                    description: Contexto del año
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/YearReviewContext"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Secreto ausente o inválido (INVALID_RECAP_SECRET)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: El año todavía no empezó (YEAR_NOT_STARTED)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "429":
+                    description: Demasiados secretos inválidos desde la misma IP (TOO_MANY_RECAP_ATTEMPTS)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "503":
+                    description: El secreto no está configurado en el servidor (RECAP_SECRET_NOT_CONFIGURED)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/year-reviews:
+        get:
+            tags: [Recaps]
+            summary: Lista los resúmenes anuales guardados
+            description: >-
+                Público. Del año más nuevo al más viejo, con los jugadores que
+                tienen resumen en cada uno. Una vista previa del año en curso
+                sale con `isPreview: true`.
+            responses:
+                "200":
+                    description: Resúmenes anuales guardados
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/YearReviewList"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+        post:
+            tags: [Recaps]
+            summary: Guarda el resumen anual generado por n8n
+            description: >-
+                Lo llama el workflow de n8n del resumen anual, no el FE. Hay un
+                documento por año: reenviar el de un año que ya tiene uno lo
+                reemplaza (200, `revision` suma 1) en lugar de duplicarlo (201
+                al crearlo, `revision` 1). Así la corrida del 1/1 reemplaza la
+                vista previa.
+
+
+                El servidor recalcula el contexto del año y guarda SUS números
+                (`data`): n8n solo manda los textos. Si
+                `generation.contextVersion` o `generation.contextHash` no
+                coinciden con el contexto recalculado (hubo partidos nuevos o
+                cambió la versión), responde 409
+                `YEAR_REVIEW_CONTEXT_CHANGED` y hay que volver a pedir el
+                contexto.
+
+
+                Chequeo de coherencia (422 `YEAR_REVIEW_CONTENT_INVALID`, con
+                lo que falla en `error.details`): un resumen por cada jugador
+                elegible y ninguno más; un texto por cada premio con ganador y
+                ninguno más, que nombre a su ganador (en el Batacazo, al que
+                ganó el partido; en el Partido y la Rivalidad del Año, a los
+                dos); el nombre del jugador en `headline` o `intro`; la
+                etiqueta del arquetipo en `captions.archetype`; si hay "tu
+                hijo" o "tu papá", `captions.headToHead` lo dice y nombra al
+                rival, y si no hay, no lo menciona. Las comparaciones ignoran
+                tildes y mayúsculas.
+            security:
+                - recapSecret: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/YearReviewRequest"
+            responses:
+                "200":
+                    description: Ya existía un resumen de ese año y fue reemplazado
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/YearReviewSaved"
+                "201":
+                    description: Resumen creado
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/YearReviewSaved"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    description: Secreto ausente o inválido (INVALID_RECAP_SECRET)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "409":
+                    description: >-
+                        El año todavía no empezó (YEAR_NOT_STARTED) o el
+                        contexto cambió desde que se generaron los textos
+                        (YEAR_REVIEW_CONTEXT_CHANGED)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "422":
+                    description: >-
+                        Nadie llegó al mínimo de partidos del año
+                        (YEAR_REVIEW_WITHOUT_PLAYERS) o los textos no cumplen el
+                        contrato de contenido (YEAR_REVIEW_CONTENT_INVALID)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "429":
+                    description: Demasiados secretos inválidos desde la misma IP (TOO_MANY_RECAP_ATTEMPTS)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "503":
+                    description: El secreto no está configurado en el servidor (RECAP_SECRET_NOT_CONFIGURED)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/year-reviews/{year}/players/{playerId}:
+        get:
+            tags: [Recaps]
+            summary: Resumen anual de un jugador ("Resumen APA <año>")
+            description: >-
+                Público: con el link se puede ver el resumen de cualquier
+                jugador. `data.player` es el resumen completo del jugador tal
+                como se calculó al guardar; `data.narrative` son los textos;
+                `data.awards`, los premios que ganó con su texto. 404
+                `YEAR_REVIEW_NOT_FOUND` si el año no tiene resumen y
+                `YEAR_REVIEW_PLAYER_NOT_FOUND` si el jugador no lo recibió.
+            parameters:
+                - $ref: "#/components/parameters/YearReviewYear"
+                - in: path
+                  name: playerId
+                  required: true
+                  schema:
+                      type: string
+                      minLength: 1
+                      maxLength: 100
+            responses:
+                "200":
+                    description: Resumen del jugador
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/PlayerYearReviewResponse"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+    /api/year-reviews/{year}:
+        get:
+            tags: [Recaps]
+            summary: Portada del resumen anual ("Premios APA <año>")
+            description: >-
+                Público. Los premios del año con su texto (`null` si no tuvo
+                ganador), la comunidad y una fila por jugador con resumen. 404
+                `YEAR_REVIEW_NOT_FOUND` si el año no tiene resumen.
+            parameters:
+                - $ref: "#/components/parameters/YearReviewYear"
+            responses:
+                "200":
+                    description: Resumen del año
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/YearReviewResponse"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "404":
+                    $ref: "#/components/responses/NotFound"
     /api/tournament-recaps:
         post:
             tags: [Recaps]
@@ -3292,6 +3535,14 @@ components:
             required: true
             schema:
                 $ref: "#/components/schemas/MongoId"
+        YearReviewYear:
+            in: path
+            name: year
+            required: true
+            schema:
+                type: integer
+                minimum: 2016
+                maximum: 2100
         MatchId:
             in: path
             name: match
@@ -5693,6 +5944,416 @@ components:
                                         type: string
                                         format: date-time
                                         nullable: true
+        YearReviewContext:
+            type: object
+            required: [success, contextVersion, meta, data]
+            properties:
+                success:
+                    type: boolean
+                contextVersion:
+                    type: string
+                    example: year-review-3
+                meta:
+                    type: object
+                    properties:
+                        ratingVersion:
+                            type: string
+                            example: "2.0"
+                        drawModelVersion:
+                            type: string
+                            example: draw-1
+                        contextHash:
+                            type: string
+                            description: sha256 (hex) del JSON de `data` sin `period.asOf`
+                data:
+                    type: object
+                    properties:
+                        year:
+                            type: integer
+                            example: 2026
+                        isPreview:
+                            type: boolean
+                            description: El año todavía no terminó
+                        period:
+                            type: object
+                            description: >-
+                                `start` y `end` (ISO, 06:00 ART del 1/1),
+                                `asOf` (hora de la consulta en una vista
+                                previa, si no `null`), `dayBoundary` y
+                                `daysElapsed` (días del año recorridos hasta
+                                hoy o hasta el 31/12).
+                            additionalProperties: true
+                        config:
+                            type: object
+                            properties:
+                                minMatches:
+                                    type: integer
+                                    example: 50
+                                headToHeadMinMatches:
+                                    type: integer
+                                    example: 10
+                        eligibility:
+                            type: object
+                            description: >-
+                                `eligible` y `ineligible`: `[{ player { id,
+                                name }, matches }]`, de más a menos partidos.
+                            additionalProperties: true
+                        community:
+                            type: object
+                            description: >-
+                                Totales del año: `matches`, `goals`,
+                                `tournaments`, `activePlayers` y
+                                `mostActiveMonth` (`{ month, label, matches }`
+                                o `null`).
+                            additionalProperties: true
+                        players:
+                            type: array
+                            description: >-
+                                Un resumen por jugador elegible, por nombre:
+                                `player`, `totals`, `previousYear` (`null` sin
+                                partidos el año anterior), `comparison`,
+                                `rating` (inicio, cierre, cambio, máximo, mínimo,
+                                posiciones, días y partidos como #1, reinados),
+                                `performanceVsExpected`, `upsets`,
+                                `tournaments` (lista, `titles`, `finals`,
+                                `best`, `worst`), `headToHead` (`rivals`,
+                                `hijo`, `papa`, `mostPlayed`,
+                                `ratingTransfer`), `streaks`, `teams`,
+                                `moments`, `curiosities`, `rankings` (`{
+                                value, rank, of }` por métrica: partidos,
+                                porcentaje de puntos, goles a favor y en
+                                contra por partido y variación de rating),
+                                `archetype` (`{ key, label, reason, evidence
+                                }`) y `awardsWon`.
+                            items:
+                                type: object
+                                additionalProperties: true
+                        awards:
+                            type: object
+                            description: >-
+                                `playerOfTheYear`, `biggestRatingGain`,
+                                `mostImprovedPlayer`, `matchOfTheYear`,
+                                `upsetOfTheYear`, `biggestWin`, `topAttack`,
+                                `topDefense`, `rivalryOfTheYear`,
+                                `mostActive`, `mostDraws` y
+                                `worstEffectiveness`, en ese orden. Cada uno
+                                es `{ key, label,
+                                winner | players, value, detail }` o `null`
+                                si no hay candidato.
+                            additionalProperties: true
+                        dataQuality:
+                            type: object
+                            description: >-
+                                `nonExactDateMatches`,
+                                `undatedMatchesExcluded` y `warnings`.
+                            additionalProperties: true
+        YearReviewPlayerRef:
+            type: object
+            required: [id, name]
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+        YearReviewRequest:
+            type: object
+            required: [year, awards, players, generation, createdAt]
+            additionalProperties: false
+            properties:
+                year:
+                    type: integer
+                    minimum: 2016
+                    maximum: 2100
+                awards:
+                    type: object
+                    required: [headline, intro, captions]
+                    additionalProperties: false
+                    properties:
+                        headline:
+                            type: string
+                            minLength: 1
+                            maxLength: 140
+                        intro:
+                            type: string
+                            minLength: 1
+                            maxLength: 600
+                        captions:
+                            type: object
+                            description: >-
+                                Un texto (hasta 300 caracteres) por cada premio
+                                del contexto que no es `null`, con la clave del
+                                premio (`playerOfTheYear`, `biggestRatingGain`,
+                                `mostImprovedPlayer`, `matchOfTheYear`,
+                                `upsetOfTheYear`, `biggestWin`, `topAttack`,
+                                `topDefense`, `rivalryOfTheYear`,
+                                `mostActive`, `mostDraws`,
+                                `worstEffectiveness`).
+                            additionalProperties:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                players:
+                    type: array
+                    minItems: 1
+                    maxItems: 100
+                    description: Uno por jugador elegible del contexto, sin repetir
+                    items:
+                        type: object
+                        required: [playerId, headline, intro, captions, closing]
+                        additionalProperties: false
+                        properties:
+                            playerId:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                            headline:
+                                type: string
+                                minLength: 1
+                                maxLength: 140
+                            intro:
+                                type: string
+                                minLength: 1
+                                maxLength: 600
+                            captions:
+                                type: object
+                                description: Cada texto hasta 300 caracteres
+                                required:
+                                    - numbers
+                                    - rating
+                                    - tournaments
+                                    - headToHead
+                                    - moments
+                                    - form
+                                    - teams
+                                    - curiosities
+                                    - archetype
+                                additionalProperties: false
+                                properties:
+                                    numbers:
+                                        type: string
+                                    rating:
+                                        type: string
+                                    tournaments:
+                                        type: string
+                                    headToHead:
+                                        type: string
+                                    moments:
+                                        type: string
+                                    form:
+                                        type: string
+                                    teams:
+                                        type: string
+                                    curiosities:
+                                        type: string
+                                    archetype:
+                                        type: string
+                            closing:
+                                type: string
+                                minLength: 1
+                                maxLength: 400
+                generation:
+                    type: object
+                    required:
+                        - model
+                        - promptVersion
+                        - contextVersion
+                        - ratingVersion
+                        - drawModelVersion
+                        - contextHash
+                    additionalProperties: false
+                    properties:
+                        model:
+                            type: string
+                            maxLength: 100
+                        promptVersion:
+                            type: string
+                            maxLength: 100
+                        contextVersion:
+                            type: string
+                            maxLength: 100
+                            description: Tiene que ser el `contextVersion` del contexto
+                        ratingVersion:
+                            type: string
+                            maxLength: 100
+                        drawModelVersion:
+                            type: string
+                            maxLength: 100
+                        contextHash:
+                            type: string
+                            maxLength: 100
+                            description: Tiene que ser el `meta.contextHash` del contexto
+                createdAt:
+                    type: string
+                    format: date-time
+                    description: Lo manda n8n (`$now.toISO()`)
+        YearReviewSaved:
+            type: object
+            required: [success, replaced, data]
+            properties:
+                success:
+                    type: boolean
+                replaced:
+                    type: boolean
+                data:
+                    type: object
+                    description: >-
+                        El documento guardado: `year`, `isPreview`, `period`,
+                        `contextVersion`, `data` (el contexto recalculado),
+                        `narrative` (`awards` y `players` del body),
+                        `generation`, `revision`, `createdAt` y `updatedAt`.
+                    additionalProperties: true
+        YearReviewList:
+            type: object
+            required: [success, data]
+            properties:
+                success:
+                    type: boolean
+                data:
+                    type: array
+                    items:
+                        type: object
+                        required:
+                            [year, isPreview, createdAt, revision, players]
+                        properties:
+                            year:
+                                type: integer
+                            isPreview:
+                                type: boolean
+                            createdAt:
+                                type: string
+                                format: date-time
+                            revision:
+                                type: integer
+                                minimum: 1
+                            players:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/YearReviewPlayerRef"
+        YearReviewResponse:
+            type: object
+            required: [success, data]
+            properties:
+                success:
+                    type: boolean
+                data:
+                    type: object
+                    properties:
+                        year:
+                            type: integer
+                        isPreview:
+                            type: boolean
+                        period:
+                            type: object
+                            additionalProperties: true
+                        config:
+                            type: object
+                            description: "`minMatches` y `headToHeadMinMatches`"
+                            additionalProperties: true
+                        community:
+                            type: object
+                            additionalProperties: true
+                        awards:
+                            type: object
+                            description: >-
+                                Las siete claves de premio; cada una es el
+                                premio del contexto (`{ key, label, winner |
+                                players, value, detail }`) más su `caption`, o
+                                `null` si no tuvo ganador.
+                            additionalProperties: true
+                        awardsNarrative:
+                            type: object
+                            properties:
+                                headline:
+                                    type: string
+                                intro:
+                                    type: string
+                        players:
+                            type: array
+                            items:
+                                type: object
+                                properties:
+                                    player:
+                                        $ref: "#/components/schemas/YearReviewPlayerRef"
+                                    archetype:
+                                        type: object
+                                        properties:
+                                            key:
+                                                type: string
+                                            label:
+                                                type: string
+                                    headline:
+                                        type: string
+                                    matches:
+                                        type: integer
+                                    pointsPercentage:
+                                        type: number
+                                    awardsWon:
+                                        type: array
+                                        items:
+                                            type: string
+                        createdAt:
+                            type: string
+                            format: date-time
+                        revision:
+                            type: integer
+                            minimum: 1
+        PlayerYearReviewResponse:
+            type: object
+            required: [success, data]
+            properties:
+                success:
+                    type: boolean
+                data:
+                    type: object
+                    properties:
+                        year:
+                            type: integer
+                        isPreview:
+                            type: boolean
+                        period:
+                            type: object
+                            additionalProperties: true
+                        config:
+                            type: object
+                            additionalProperties: true
+                        player:
+                            type: object
+                            description: >-
+                                El resumen del jugador del contexto
+                                (`player`, `totals`, `rating`, `headToHead`,
+                                `archetype`, `awardsWon`, etc.; ver
+                                `YearReviewContext`).
+                            additionalProperties: true
+                        narrative:
+                            type: object
+                            properties:
+                                headline:
+                                    type: string
+                                intro:
+                                    type: string
+                                captions:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                closing:
+                                    type: string
+                        awards:
+                            type: array
+                            description: Premios que ganó, cada uno con su `caption`
+                            items:
+                                type: object
+                                additionalProperties: true
+                        players:
+                            type: array
+                            description: Todos los jugadores con resumen ese año
+                            items:
+                                $ref: "#/components/schemas/YearReviewPlayerRef"
+                        createdAt:
+                            type: string
+                            format: date-time
+                        revision:
+                            type: integer
+                            minimum: 1
         TournamentRecapContext:
             type: object
             required: [success, contextVersion, detail, meta, data]

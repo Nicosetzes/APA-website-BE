@@ -13,19 +13,21 @@ FE (usuario con sesión)
 
 ## Qué hay en esta carpeta
 
-| Archivo                 | Qué es                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `assistant.json`        | Workflow del asistente para importar en n8n. **Se genera**, no se edita a mano.   |
-| `system-prompt.md`      | Reglas de comportamiento del agente y cómo presentar cada tipo de dato.           |
-| `knowledge.md`          | Reglas y formatos de los torneos (tabla, desempates, cruces, APA Rating).         |
-| `routes.md`             | Mapa de vistas del sitio, para que el agente enlace a donde se ve cada dato.      |
-| `EVALUATION.md`         | Batería de preguntas, criterios y plantilla de resultados para evaluar el modelo. |
-| `daily-recap.json`      | Respaldo del workflow del resumen diario (export de n8n, no se genera).           |
-| `tournament-recap.json` | Respaldo del workflow de la crónica de torneo (export de n8n, no se genera).      |
+| Archivo                 | Qué es                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `assistant.json`        | Workflow del asistente para importar en n8n. **Se genera**, no se edita a mano.     |
+| `system-prompt.md`      | Reglas de comportamiento del agente y cómo presentar cada tipo de dato.             |
+| `knowledge.md`          | Reglas y formatos de los torneos (tabla, desempates, cruces, APA Rating).           |
+| `routes.md`             | Mapa de vistas del sitio, para que el agente enlace a donde se ve cada dato.        |
+| `EVALUATION.md`         | Batería de preguntas, criterios y plantilla de resultados para evaluar el modelo.   |
+| `daily-recap.json`      | Respaldo del workflow del resumen diario (export de n8n, no se genera).             |
+| `tournament-recap.json` | Respaldo del workflow de la crónica de torneo (export de n8n, no se genera).        |
+| `year-review.json`      | Workflow del resumen anual para importar en n8n. **Se genera**, no se edita a mano. |
 
 Se generan y se prueban con:
 
 -   `scripts/buildAssistantWorkflow.js` (`npm run build:assistant-workflow`): arma `assistant.json` a partir de los tres documentos.
+-   `scripts/buildYearReviewWorkflow.js` (`npm run build:year-review-workflow`): arma `year-review.json` (ver "Resumen anual"), probado por `test/yearReviewWorkflow.test.js`.
 -   `test/assistantWorkflow.test.js`: verifica que el JSON esté sincronizado, que las herramientas sean de solo lectura, que el secreto solo viaje a `/api/assistant/*` y que los documentos coincidan con el código.
 -   `scripts/measureAssistantTools.js` (`npm run measure:assistant-tools`) y `scripts/evaluateAssistant.js` (`npm run evaluate:assistant`): miden el tamaño de las respuestas y evalúan al agente contra el sitio real. Ver [`EVALUATION.md`](EVALUATION.md).
 
@@ -181,6 +183,45 @@ Limitación conocida: `takesOverFrom` solo detecta el traspaso cuando se cortó 
 Orden de despliegue: primero el BE (los campos nuevos son aditivos y el workflow viejo sigue funcionando), después importar `daily-recap.json` en n8n y revisar que se conserven las credenciales. Sin los campos nuevos del BE, `Cleanup for agent` no falla: omite el favorito y las fases de avance.
 
 Se prueba con `test/dailyRecapWorkflow.test.js`, que ejecuta el código de los nodos con la respuesta real del controlador del BE y un día de ejemplo (27/10/2026).
+
+## Resumen anual (`year-review.json`)
+
+Escribe el "Resumen APA &lt;año&gt;" de cada jugador con al menos `data.config.minMatches` partidos en el año (hoy 50) y los "Premios APA &lt;año&gt;", los guarda en el BE (`/year-review/:year` y `/year-review/:year/:playerId` en el sitio) y publica los premios con los enlaces en Discord. Los números los calcula el BE; Claude solo escribe textos cortos por sección. Las decisiones están en `.agents/tasks/year-review-2026/plan.md` (D3, D7, D13, D14).
+
+```
+Yearly Check (1/1 10:00 ART) ─┐
+Manual Run → Manual Parameters ┴─ Resolve Year
+  └─ GET /api/year-reviews/context?year=… (X-Recap-Secret)
+       └─ Has Players? → Prepare Player Inputs (un ítem por jugador)
+            └─ Write Player Review (Claude Sonnet) → Verify Player Review → Collect Player Reviews
+                 └─ Write Awards (Claude Sonnet) → Verify Awards → Assemble Year Review
+                      └─ POST /api/year-reviews (X-Recap-Secret) → Should Announce?
+                           └─ Build Discord Message → Post to Discord
+```
+
+-   **Resolve Year**: el disparo del 1/1 resume el año que terminó (el día cierra a las 06:00 ART, como el resumen diario) y publica en Discord. La corrida manual usa `year` y `postToDiscord` de _Manual Parameters_ (por defecto 2026 y `false`).
+-   **Verify Player Review** y **Verify Awards** revisan cada texto antes de guardar: largos, nombre del jugador, arquetipo y "tu hijo" / "tu papá" solo cuando el BE los calculó. Si algo falla, la ejecución se corta con un solo error que lista todo, y no se guarda nada.
+-   **Save Year Review**: el BE recalcula el contexto; si cambió desde que se leyó (por ejemplo, se cargó un partido en el medio) responde 409 `YEAR_REVIEW_CONTEXT_CHANGED` y hay que volver a correr el workflow.
+-   **Vista previa (D3)**: el año en curso se puede generar a mano para probar. Se guarda con `isPreview: true`, se ve en su URL con la marca "Vista previa", no aparece en el banner del inicio y **nunca se publica en Discord**, aunque `postToDiscord` sea `true`. La corrida del 1/1 la reemplaza con la versión final.
+-   **Discord**: un mensaje de hasta 2000 caracteres con los premios, el enlace de cada jugador y el de la página de premios. No menciona a nadie (neutraliza `@everyone`, `@here` y cualquier `@`).
+
+### Instalar en n8n
+
+1.  **Antes:** el BE tiene que estar desplegado con `/api/year-reviews*` y `RECAP_SECRET`. En Discord, creá un webhook en el canal (Editar canal → Integraciones → Webhooks) y copiá su URL.
+2.  En n8n: **Workflows → Import from file** → `n8n/year-review.json`.
+3.  En **Claude Sonnet** y **Claude Sonnet Awards** elegí la credencial de Anthropic (`Anthropic account`). En **Fetch Year Review Context** y **Save Year Review**, la del secreto (`APA BE Recap Secret`).
+4.  Creá una credencial nueva de tipo **Discord Webhook** (sugerido: `APA Discord Year Review`) con la URL del webhook y elegila en **Post to Discord**. El JSON no trae ninguna credencial de Discord: la URL vive solo en n8n.
+5.  Probalo a mano con el año en curso (vista previa, no publica) o con un año cerrado y `postToDiscord: false`. Revisá el resultado en el sitio.
+6.  **Activá** el workflow para que corra el 1 de enero (zona horaria del workflow: `America/Argentina/Buenos_Aires`).
+
+Para volver a generar un año (por ejemplo, después de corregir un partido), corré el workflow a mano con ese `year`: el BE reemplaza el resumen guardado y sube `revision`. Con `postToDiscord: true` vuelve a publicar.
+
+### Cambiar el prompt o los nodos
+
+1.  Editá `scripts/buildYearReviewWorkflow.js` (prompts, nodos y verificaciones). Los límites, las claves de los textos y las palabras prohibidas vienen de `config/yearReview.js`. Si cambian los prompts, subí `PROMPT_VERSION`.
+2.  `npm run build:year-review-workflow`.
+3.  `npm test`: `test/yearReviewWorkflow.test.js` avisa si el JSON quedó desactualizado y ejecuta el código de los nodos con la respuesta real del controlador del BE.
+4.  Importá de nuevo el JSON en n8n (y volvé a elegir las credenciales), o copiá el cambio a mano al nodo.
 
 ## Si algo falla
 

@@ -53,6 +53,11 @@ const getRatingsRecentForm = require("./getRatingsRecentForm")
 const getRatingsReigns = require("./getRatingsReigns")
 const getRatingsTournaments = require("./getRatingsTournaments")
 const getRatingsUpsets = require("./getRatingsUpsets")
+const getYearReviewContext = require("./getYearReviewContext")
+const getYearReviews = require("./getYearReviews")
+const getYearReview = require("./getYearReview")
+const getPlayerYearReview = require("./getPlayerYearReview")
+const postYearReview = require("./postYearReview")
 
 module.exports = {
     getAllTimeFaceToFace,
@@ -110,5 +115,10 @@ module.exports = {
     getRatingsReigns,
     getRatingsTournaments,
     getRatingsUpsets,
+    getYearReviewContext,
+    getYearReviews,
+    getYearReview,
+    getPlayerYearReview,
+    postYearReview,
     putCompleteTournamentById,
 }

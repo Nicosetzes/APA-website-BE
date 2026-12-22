@@ -72,6 +72,11 @@ const {
     getRatingsReigns,
     getRatingsTournaments,
     getRatingsUpsets,
+    getYearReviewContext,
+    getYearReviews,
+    getYearReview,
+    getPlayerYearReview,
+    postYearReview,
     putCompleteTournamentById,
 } = controllers
 
@@ -148,6 +153,33 @@ root.post(
     validate("postTournamentRecap"),
     postTournamentRecap
 )
+
+// Resumen anual: el contexto va antes de cualquier `/year-reviews/:year`.
+root.get(
+    "/year-reviews/context",
+    recapRateLimit,
+    requireRecapSecret,
+    validate("getYearReviewContext"),
+    getYearReviewContext
+)
+
+root.post(
+    "/year-reviews",
+    recapRateLimit,
+    requireRecapSecret,
+    validate("postYearReview"),
+    postYearReview
+)
+
+root.get("/year-reviews", validate("getYearReviews"), getYearReviews)
+
+root.get(
+    "/year-reviews/:year/players/:playerId",
+    validate("getPlayerYearReview"),
+    getPlayerYearReview
+)
+
+root.get("/year-reviews/:year", validate("getYearReviewByYear"), getYearReview)
 
 // Lecturas para el agente del chat (n8n). Solo lectura, mismo secreto que los
 // recaps.

@@ -16,6 +16,7 @@
         "recompute:ratings": "node scripts/recomputeRatings.js",
         "verify:ratings": "node scripts/verifyRatings.js",
         "build:assistant-workflow": "node scripts/buildAssistantWorkflow.js",
+        "build:year-review-workflow": "node scripts/buildYearReviewWorkflow.js",
         "build:team-ratings": "node scripts/buildTeamRatings.js",
         "check:team-ratings": "node scripts/checkTeamRatings.js",
         "migrate": "node scripts/migrations/run.js",
