@@ -331,7 +331,7 @@ for (const key of AWARD_KEYS) {
   const award = data.awards[key];
   if (award) header.push((ICONS[key] || '🏅') + ' **' + award.label + '**: ' + who(key, award));
 }
-header.push('', '📖 **El resumen de cada uno:**');
+header.push('', '🎭 A cada uno le tocó un personaje. Entrá a tu resumen y descubrí cuál es:');
 const footer = ['', 'Todos los premios: <' + overview + '>'];
 
 const playerLines = [];
