@@ -1609,6 +1609,10 @@ paths:
         get:
             tags: [Edits]
             summary: Lista imágenes editadas
+            description: >-
+                Ordena del más nuevo al más viejo. Con `tags` y/o `untagged`
+                devuelve los edits que tengan alguno de esos tags o, con
+                `untagged=true`, ninguno. Cada edit incluye sus tags poblados.
             security:
                 - bearerAuth: []
             parameters:
@@ -1619,6 +1623,29 @@ paths:
                       minimum: 1
                       maximum: 10000
                       default: 1
+                - in: query
+                  name: limit
+                  description: Edits por página
+                  schema:
+                      type: integer
+                      enum: [9, 50, 100]
+                      default: 50
+                - in: query
+                  name: tags
+                  description: Ids de tags, repetible (`?tags=a&tags=b`)
+                  style: form
+                  explode: true
+                  schema:
+                      type: array
+                      maxItems: 50
+                      items:
+                          $ref: "#/components/schemas/MongoId"
+                - in: query
+                  name: untagged
+                  description: Incluye los edits sin tags
+                  schema:
+                      type: boolean
+                      default: false
             responses:
                 "200":
                     description: Página de edits
@@ -1695,7 +1722,8 @@ paths:
     /api/edits/{id}:
         delete:
             tags: [Edits]
-            summary: Elimina un edit propio o, para superadmin, cualquier edit
+            summary: Elimina un edit
+            description: Cualquier usuario logueado puede borrar cualquier edit.
             security:
                 - bearerAuth: []
             parameters:
@@ -1711,12 +1739,259 @@ paths:
                     $ref: "#/components/responses/BadRequest"
                 "401":
                     $ref: "#/components/responses/InvalidSession"
-                "403":
-                    $ref: "#/components/responses/Forbidden"
                 "404":
                     $ref: "#/components/responses/NotFound"
                 "500":
                     description: Error al eliminar la referencia Mongo
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/edits/bulk-delete:
+        post:
+            tags: [Edits]
+            summary: Elimina varios edits de una vez
+            description: >-
+                Cualquier usuario logueado puede usarlo. Borra las imágenes en
+                Cloudinary y las referencias en Mongo; si Cloudinary falla, las
+                referencias se borran igual y el fallo queda logueado. Los ids
+                que no existen se devuelven en `notFoundIds`.
+            security:
+                - bearerAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [ids]
+                            additionalProperties: false
+                            properties:
+                                ids:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 500
+                                    uniqueItems: true
+                                    items:
+                                        $ref: "#/components/schemas/MongoId"
+            responses:
+                "200":
+                    description: Edits eliminados
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    deletedCount:
+                                        type: integer
+                                    deletedIds:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/MongoId"
+                                    notFoundIds:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/MongoId"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/InvalidSession"
+                "500":
+                    description: Error al eliminar las referencias Mongo
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/edits/tags:
+        patch:
+            tags: [Edits]
+            summary: Agrega y/o quita tags a uno o varios edits
+            description: >-
+                Cualquier usuario logueado puede usarlo. Hay que mandar al menos
+                un tag en `add` o `remove`, y un mismo tag no puede estar en
+                los dos.
+            security:
+                - bearerAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [ids]
+                            additionalProperties: false
+                            properties:
+                                ids:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 500
+                                    uniqueItems: true
+                                    items:
+                                        $ref: "#/components/schemas/MongoId"
+                                add:
+                                    type: array
+                                    maxItems: 50
+                                    uniqueItems: true
+                                    items:
+                                        $ref: "#/components/schemas/MongoId"
+                                remove:
+                                    type: array
+                                    maxItems: 50
+                                    uniqueItems: true
+                                    items:
+                                        $ref: "#/components/schemas/MongoId"
+            responses:
+                "200":
+                    description: Tags actualizados
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    matchedCount:
+                                        type: integer
+                                    modifiedCount:
+                                        type: integer
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/InvalidSession"
+                "404":
+                    description: Alguno de los tags a agregar ya no existe (EDIT_TAG_NOT_FOUND)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: Error interno de persistencia
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/edit-tags:
+        get:
+            tags: [Edits]
+            summary: Lista los tags de edits
+            description: >-
+                Los tags son compartidos por todos los usuarios. Se ordenan por
+                nombre e incluyen cuántos edits tiene cada uno, más la cantidad
+                de edits sin tags.
+            security:
+                - bearerAuth: []
+            responses:
+                "200":
+                    description: Tags
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: "#/components/schemas/EditTag"
+                                    untaggedCount:
+                                        type: integer
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/InvalidSession"
+                "500":
+                    description: Error interno de persistencia
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+        post:
+            tags: [Edits]
+            summary: Crea un tag de edits
+            description: >-
+                Cualquier usuario logueado puede crearlo. El nombre es único sin
+                distinguir mayúsculas ni espacios repetidos.
+            security:
+                - bearerAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            required: [name]
+                            additionalProperties: false
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 40
+            responses:
+                "201":
+                    description: Tag creado
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    data:
+                                        $ref: "#/components/schemas/EditTag"
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/InvalidSession"
+                "409":
+                    description: Ya existe un tag con ese nombre (EDIT_TAG_DUPLICATE)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                "500":
+                    description: Error interno de persistencia
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+    /api/edit-tags/{id}:
+        delete:
+            tags: [Edits]
+            summary: Elimina un tag y lo quita de todos sus edits
+            description: Los edits no se borran; solo pierden ese tag.
+            security:
+                - bearerAuth: []
+            parameters:
+                - in: path
+                  name: id
+                  required: true
+                  schema:
+                      $ref: "#/components/schemas/MongoId"
+            responses:
+                "200":
+                    description: Tag eliminado
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                properties:
+                                    success:
+                                        type: boolean
+                                    deletedId:
+                                        $ref: "#/components/schemas/MongoId"
+                                    removedFromEdits:
+                                        type: integer
+                "400":
+                    $ref: "#/components/responses/BadRequest"
+                "401":
+                    $ref: "#/components/responses/InvalidSession"
+                "404":
+                    $ref: "#/components/responses/NotFound"
+                "500":
+                    description: Error interno de persistencia
                     content:
                         application/json:
                             schema:
@@ -6830,6 +7105,16 @@ components:
                 createdAt:
                     type: string
                     format: date-time
+        EditTag:
+            type: object
+            properties:
+                _id:
+                    $ref: "#/components/schemas/MongoId"
+                name:
+                    type: string
+                    maxLength: 40
+                editCount:
+                    type: integer
         MongoId:
             type: string
             pattern: "^[a-fA-F0-9]{24}$"

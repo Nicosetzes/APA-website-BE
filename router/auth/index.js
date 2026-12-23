@@ -207,7 +207,7 @@ const requireMatchInTournament = async (req, res, next) => {
     }
 }
 
-const requireEditOwnership = async (req, res, next) => {
+const requireEdit = async (req, res, next) => {
     const { id } = req.params
 
     if (!mongoose.isValidObjectId(id)) {
@@ -233,13 +233,6 @@ const requireEditOwnership = async (req, res, next) => {
             )
         }
 
-        if (
-            req.user.role !== "superadmin" &&
-            normalizeId(edit.user) !== normalizeId(req.user.id)
-        ) {
-            return forbidden(next, "No tenés permisos para borrar esta edición")
-        }
-
         req.edit = edit
         return next()
     } catch (cause) {
@@ -247,7 +240,7 @@ const requireEditOwnership = async (req, res, next) => {
             new HttpError(
                 500,
                 "AUTHORIZATION_ERROR",
-                "No se pudo validar el acceso a la edición",
+                "No se pudo cargar la edición",
                 [],
                 { cause }
             )
@@ -259,5 +252,5 @@ module.exports = {
     isAuth,
     requireTournamentAccess,
     requireMatchInTournament,
-    requireEditOwnership,
+    requireEdit,
 }

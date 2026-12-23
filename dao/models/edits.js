@@ -23,8 +23,14 @@ const editSchema = new mongoose.Schema(
             minlength: 1,
             maxlength: 512,
         },
+        tags: {
+            type: [{ type: mongoose.Schema.Types.ObjectId, ref: "editTags" }],
+            default: [],
+        },
     },
     { collection, timestamps: true }
 )
+
+editSchema.index({ tags: 1 }, { name: "edit_tags_v1" })
 
 module.exports = mongoose.model(collection, editSchema)

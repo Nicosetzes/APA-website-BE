@@ -42,6 +42,11 @@ const putRemoveMatchByTournamentId = require("./putRemoveMatchByTournamentId")
 const { postEdits, postEditsUpload } = require("./postEdits")
 const getEdits = require("./getEdits")
 const deleteEdit = require("./deleteEdit")
+const deleteEditsBulk = require("./deleteEditsBulk")
+const patchEditsTags = require("./patchEditsTags")
+const getEditTags = require("./getEditTags")
+const postEditTag = require("./postEditTag")
+const deleteEditTag = require("./deleteEditTag")
 const postRecaps = require("./postRecaps")
 const getRecap = require("./getRecap")
 const getRecapDates = require("./getRecapDates")
@@ -104,6 +109,11 @@ module.exports = {
     postEditsUpload,
     getEdits,
     deleteEdit,
+    deleteEditsBulk,
+    patchEditsTags,
+    getEditTags,
+    postEditTag,
+    deleteEditTag,
     postRecaps,
     getRecap,
     getRecapDates,

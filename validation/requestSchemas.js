@@ -1,5 +1,5 @@
 const Joi = require("joi")
-const { MATCH_RULE_MESSAGES } = require("./errorMessages")
+const { EDIT_RULE_MESSAGES, MATCH_RULE_MESSAGES } = require("./errorMessages")
 const { PLAYOFF_ROUNDS } = require("../config/playoffFormats")
 const {
     DEFAULT_PENDING_LIMIT,
@@ -27,6 +27,13 @@ const {
     UPSET_PERSPECTIVES,
     UPSET_TYPES,
 } = require("../config/ratingUpsets")
+const {
+    DEFAULT_EDITS_PAGE_SIZE,
+    EDITS_PAGE_SIZES,
+    MAX_BULK_EDITS,
+    MAX_EDIT_TAGS_PER_REQUEST,
+} = require("../config/edits")
+const { EDIT_TAG_NAME_MAX_LENGTH } = require("../dao/models/editTags")
 
 const emptyObject = Joi.object({}).unknown(false)
 
@@ -236,6 +243,20 @@ const assistantPlayerIds = Joi.array()
     .unique()
 
 const MAX_RATING_HISTORY_PLAYERS = 50
+
+// Ids de edits para las operaciones masivas (borrar y cambiar tags).
+const bulkEditIds = Joi.array()
+    .items(mongoId.lowercase())
+    .min(1)
+    .max(MAX_BULK_EDITS)
+    .unique()
+
+// Ids de tags de edits, en query (filtro) o en body (agregar/quitar).
+const editTagIds = Joi.array()
+    .items(mongoId.lowercase())
+    .single()
+    .max(MAX_EDIT_TAGS_PER_REQUEST)
+    .unique()
 
 // Ids de jugador repetibles en query para el historial de ratings. Un id que
 // no existe no es error: simplemente no aparece en la respuesta.
@@ -774,9 +795,66 @@ module.exports = {
     getEdits: {
         query: Joi.object({
             page: Joi.number().integer().min(1).max(10000).default(1),
+            limit: Joi.number()
+                .integer()
+                .valid(...EDITS_PAGE_SIZES)
+                .default(DEFAULT_EDITS_PAGE_SIZE),
+            // `?tags=a&tags=b`; un solo valor llega como string y `single()`
+            // lo envuelve. Devuelve los edits con alguno de esos tags.
+            tags: editTagIds.default([]),
+            // Suma los edits sin ningún tag (opción "Sin tags" del filtro).
+            untagged: Joi.boolean().default(false),
         }).unknown(false),
     },
     deleteEdit: {
+        params: Joi.object({ id: mongoId.required() }).unknown(false),
+        body: emptyObject,
+        query: emptyObject,
+    },
+    deleteEditsBulk: {
+        params: emptyObject,
+        query: emptyObject,
+        body: Joi.object({
+            ids: bulkEditIds.required(),
+        }).unknown(false),
+    },
+    patchEditsTags: {
+        params: emptyObject,
+        query: emptyObject,
+        body: Joi.object({
+            ids: bulkEditIds.required(),
+            add: editTagIds.default([]),
+            remove: editTagIds.default([]),
+        })
+            .unknown(false)
+            .custom((value, helpers) => {
+                if (value.add.length === 0 && value.remove.length === 0) {
+                    return helpers.error("edits.tagsRequired")
+                }
+                const removed = new Set(value.remove)
+                if (value.add.some((id) => removed.has(id))) {
+                    return helpers.error("edits.tagConflict")
+                }
+                return value
+            })
+            .messages(EDIT_RULE_MESSAGES),
+    },
+    getEditTags: {
+        params: emptyObject,
+        query: emptyObject,
+    },
+    postEditTag: {
+        params: emptyObject,
+        query: emptyObject,
+        body: Joi.object({
+            name: Joi.string()
+                .trim()
+                .min(1)
+                .max(EDIT_TAG_NAME_MAX_LENGTH)
+                .required(),
+        }).unknown(false),
+    },
+    deleteEditTag: {
         params: Joi.object({ id: mongoId.required() }).unknown(false),
         body: emptyObject,
         query: emptyObject,

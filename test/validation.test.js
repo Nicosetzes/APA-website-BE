@@ -234,6 +234,117 @@ test("edits pagination applies defaults, converts values and rejects invalid pag
     assert.equal(invalidError.code, "VALIDATION_ERROR")
 })
 
+test("edits listing accepts page sizes and tag filters", async () => {
+    const defaultRequest = { query: {} }
+    const filteredRequest = {
+        query: {
+            limit: "100",
+            tags: "AAAAAAAAAAAAAAAAAAAAAAAA",
+            untagged: "true",
+        },
+    }
+    const invalidLimit = { query: { limit: "25" } }
+    const invalidTag = { query: { tags: ["not-an-id"] } }
+
+    assert.equal(
+        await runValidation(schemas.getEdits, defaultRequest),
+        undefined
+    )
+    assert.equal(defaultRequest.query.limit, 50)
+    assert.deepEqual(defaultRequest.query.tags, [])
+    assert.equal(defaultRequest.query.untagged, false)
+
+    assert.equal(
+        await runValidation(schemas.getEdits, filteredRequest),
+        undefined
+    )
+    assert.equal(filteredRequest.query.limit, 100)
+    assert.deepEqual(filteredRequest.query.tags, ["aaaaaaaaaaaaaaaaaaaaaaaa"])
+    assert.equal(filteredRequest.query.untagged, true)
+
+    assert.equal(
+        (await runValidation(schemas.getEdits, invalidLimit)).code,
+        "VALIDATION_ERROR"
+    )
+    assert.equal(
+        (await runValidation(schemas.getEdits, invalidTag)).code,
+        "VALIDATION_ERROR"
+    )
+})
+
+test("bulk edit operations validate ids and tag changes", async () => {
+    const id = "aaaaaaaaaaaaaaaaaaaaaaaa"
+    const tag = "bbbbbbbbbbbbbbbbbbbbbbbb"
+
+    const bulkDelete = { params: {}, query: {}, body: { ids: [id] } }
+    assert.equal(
+        await runValidation(schemas.deleteEditsBulk, bulkDelete),
+        undefined
+    )
+
+    const emptyDelete = { params: {}, query: {}, body: { ids: [] } }
+    assert.equal(
+        (await runValidation(schemas.deleteEditsBulk, emptyDelete)).code,
+        "VALIDATION_ERROR"
+    )
+
+    const tooManyDelete = {
+        params: {},
+        query: {},
+        body: {
+            ids: Array.from({ length: 501 }, (_, index) =>
+                String(index).padStart(24, "0")
+            ),
+        },
+    }
+    assert.equal(
+        (await runValidation(schemas.deleteEditsBulk, tooManyDelete)).code,
+        "VALIDATION_ERROR"
+    )
+
+    const addOnly = { params: {}, query: {}, body: { ids: [id], add: [tag] } }
+    assert.equal(
+        await runValidation(schemas.patchEditsTags, addOnly),
+        undefined
+    )
+    assert.deepEqual(addOnly.body.remove, [])
+
+    const noChange = { params: {}, query: {}, body: { ids: [id] } }
+    const noChangeError = await runValidation(schemas.patchEditsTags, noChange)
+    assert.equal(noChangeError.code, "VALIDATION_ERROR")
+    assert.equal(
+        noChangeError.message,
+        "Indicá al menos un tag para agregar o quitar"
+    )
+
+    const conflict = {
+        params: {},
+        query: {},
+        body: { ids: [id], add: [tag], remove: [tag] },
+    }
+    assert.equal(
+        (await runValidation(schemas.patchEditsTags, conflict)).message,
+        "Un tag no puede agregarse y quitarse a la vez"
+    )
+})
+
+test("edit tag creation trims names and enforces the length limit", async () => {
+    const valid = { params: {}, query: {}, body: { name: "  Goles  " } }
+    const blank = { params: {}, query: {}, body: { name: "   " } }
+    const tooLong = { params: {}, query: {}, body: { name: "x".repeat(41) } }
+
+    assert.equal(await runValidation(schemas.postEditTag, valid), undefined)
+    assert.equal(valid.body.name, "Goles")
+    assert.equal(
+        (await runValidation(schemas.postEditTag, blank)).code,
+        "VALIDATION_ERROR"
+    )
+    assert.equal(
+        (await runValidation(schemas.postEditTag, tooLong)).code,
+        "VALIDATION_ERROR"
+    )
+})
+
 test("fixture GET parses active FE filters and rejects malformed players/page", async () => {
     const validRequest = {
         params: { tournament: "aaaaaaaaaaaaaaaaaaaaaaaa" },

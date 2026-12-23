@@ -25,6 +25,10 @@ const WRITE_ROUTES = {
     "POST /api/tournaments": "not_rated:unplayed_matches",
     "POST /api/edits": "not_rated:edits_collection",
     "DELETE /api/edits/:id": "not_rated:edits_collection",
+    "POST /api/edits/bulk-delete": "not_rated:edits_collection",
+    "PATCH /api/edits/tags": "not_rated:edits_collection",
+    "POST /api/edit-tags": "not_rated:edits_collection",
+    "DELETE /api/edit-tags/:id": "not_rated:edits_collection",
     "POST /api/recaps": "not_rated:recaps_collection",
     "POST /api/tournament-recaps": "not_rated:tournament_recaps_collection",
     "POST /api/year-reviews": "not_rated:year_reviews_collection",
@@ -71,7 +75,7 @@ const enumerateWriteRoutes = () => {
 test("toda ruta de escritura del router está clasificada, y no sobran clasificaciones", () => {
     const found = enumerateWriteRoutes().sort()
     assert.deepEqual(found, Object.keys(WRITE_ROUTES).sort())
-    assert.equal(found.length, 13)
+    assert.equal(found.length, 17)
 })
 
 test("las rutas rated llaman al hook con su disparador; las demás no lo mencionan", () => {

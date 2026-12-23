@@ -57,6 +57,11 @@ const {
     postEditsUpload,
     getEdits,
     deleteEdit,
+    deleteEditsBulk,
+    patchEditsTags,
+    getEditTags,
+    postEditTag,
+    deleteEditTag,
     postRecaps,
     getRecap,
     getRecapDates,
@@ -97,7 +102,7 @@ const {
     isAuth,
     requireTournamentAccess,
     requireMatchInTournament,
-    requireEditOwnership,
+    requireEdit,
 } = require("./auth")
 
 root.get("/matches", validate("getMatches"), getMatches)
@@ -118,9 +123,20 @@ root.delete(
     "/edits/:id",
     isAuth,
     validate("deleteEdit"),
-    requireEditOwnership,
+    requireEdit,
     deleteEdit
 )
+
+root.post(
+    "/edits/bulk-delete",
+    isAuth,
+    validate("deleteEditsBulk"),
+    deleteEditsBulk
+)
+root.patch("/edits/tags", isAuth, validate("patchEditsTags"), patchEditsTags)
+root.get("/edit-tags", isAuth, validate("getEditTags"), getEditTags)
+root.post("/edit-tags", isAuth, validate("postEditTag"), postEditTag)
+root.delete("/edit-tags/:id", isAuth, validate("deleteEditTag"), deleteEditTag)
 
 root.post(
     "/recaps",

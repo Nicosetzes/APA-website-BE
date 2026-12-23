@@ -112,6 +112,35 @@ test("GET /api/edits requires an authenticated session", async () => {
     })
 })
 
+test("bulk edit and edit tag routes require an authenticated session", async () => {
+    const app = createApp({
+        ensureDatabase: async () => {},
+        getDatabaseStatus: () => ({ state: "connected" }),
+    })
+
+    const requests = [
+        ["POST", "/api/edits/bulk-delete"],
+        ["PATCH", "/api/edits/tags"],
+        ["GET", "/api/edit-tags"],
+        ["POST", "/api/edit-tags"],
+        ["DELETE", "/api/edit-tags/aaaaaaaaaaaaaaaaaaaaaaaa"],
+    ]
+
+    await withServer(app, async (baseUrl) => {
+        for (const [method, path] of requests) {
+            const response = await globalThis.fetch(`${baseUrl}${path}`, {
+                method,
+                headers: { "content-type": "application/json" },
+                body: method === "GET" ? undefined : "{}",
+            })
+            const body = await response.json()
+
+            assert.equal(response.status, 401, `${method} ${path}`)
+            assert.equal(body.error.code, "INVALID_SESSION")
+        }
+    })
+})
+
 test("login rate limit blocks repeated failed attempts", async () => {
     const app = createApp({
         ensureDatabase: async () => {},

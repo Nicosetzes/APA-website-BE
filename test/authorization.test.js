@@ -8,7 +8,7 @@ const tournamentsModel = require("../dao/models/tournaments")
 const usersModel = require("../dao/models/users")
 const {
     isAuth,
-    requireEditOwnership,
+    requireEdit,
     requireMatchInTournament,
     requireTournamentAccess,
 } = require("../router/auth")
@@ -158,15 +158,14 @@ test("a match cannot be mutated through a different tournament", async (t) => {
     assert.equal(otherTournament.error.code, "MATCH_NOT_FOUND")
 })
 
-test("edits can only be deleted by their owner or a superadmin", async (t) => {
+test("any authenticated user can delete any edit, regardless of role or owner", async (t) => {
     const originalFindById = editsModel.findById
     t.after(() => {
         editsModel.findById = originalFindById
     })
 
-    editsModel.findById = async () => ({
-        user: "111111111111111111111111",
-    })
+    const storedEdit = { user: "111111111111111111111111" }
+    editsModel.findById = async () => storedEdit
 
     const createRequest = (user) => ({
         params: { id: "aaaaaaaaaaaaaaaaaaaaaaaa" },
@@ -174,23 +173,39 @@ test("edits can only be deleted by their owner or a superadmin", async (t) => {
     })
 
     const owner = await runMiddleware(
-        requireEditOwnership,
+        requireEdit,
         createRequest({ id: "111111111111111111111111", role: "user" })
     )
-    const outsider = await runMiddleware(
-        requireEditOwnership,
-        createRequest({ id: "222222222222222222222222", role: "user" })
-    )
-    const superadmin = await runMiddleware(
-        requireEditOwnership,
-        createRequest({
-            id: "222222222222222222222222",
-            role: "superadmin",
-        })
-    )
+    const otherUserRequest = createRequest({
+        id: "222222222222222222222222",
+        role: "user",
+    })
+    const otherUser = await runMiddleware(requireEdit, otherUserRequest)
 
     assert.equal(owner.allowed, true)
-    assert.equal(outsider.allowed, false)
-    assert.equal(outsider.error.status, 403)
-    assert.equal(superadmin.allowed, true)
+    assert.equal(otherUser.allowed, true)
+    assert.equal(otherUserRequest.edit, storedEdit)
+})
+
+test("loading an edit rejects malformed ids and missing edits", async (t) => {
+    const originalFindById = editsModel.findById
+    t.after(() => {
+        editsModel.findById = originalFindById
+    })
+    editsModel.findById = async () => null
+
+    const user = { id: "111111111111111111111111", role: "user" }
+    const malformed = await runMiddleware(requireEdit, {
+        params: { id: "not-an-id" },
+        user,
+    })
+    const missing = await runMiddleware(requireEdit, {
+        params: { id: "aaaaaaaaaaaaaaaaaaaaaaaa" },
+        user,
+    })
+
+    assert.equal(malformed.error.status, 400)
+    assert.equal(malformed.error.code, "INVALID_EDIT_ID")
+    assert.equal(missing.error.status, 404)
+    assert.equal(missing.error.code, "EDIT_NOT_FOUND")
 })

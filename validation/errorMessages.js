@@ -22,6 +22,12 @@ const RATINGS_RULE_MESSAGES = {
         "No se puede combinar tournamentId con dateFrom ni dateTo",
 }
 
+// Reglas de las operaciones sobre tags de edits.
+const EDIT_RULE_MESSAGES = {
+    "edits.tagsRequired": "Indicá al menos un tag para agregar o quitar",
+    "edits.tagConflict": "Un tag no puede agregarse y quitarse a la vez",
+}
+
 // Etiqueta de cada campo, con artículo, y su género/número (m, f, mp, fp) para
 // concordar los mensajes. Los índices de arrays se ignoran: `teams.0.group` se
 // busca como `teams.group`.
@@ -98,6 +104,12 @@ const FIELD_LABELS = {
     dateFrom: ["la fecha desde", "f"],
     dateTo: ["la fecha hasta", "f"],
     played: ["el filtro de partidos jugados", "m"],
+    // Edits y sus tags
+    ids: ["los edits", "mp"],
+    tags: ["los tags", "mp"],
+    untagged: ["el filtro sin tags", "m"],
+    add: ["los tags a agregar", "mp"],
+    remove: ["los tags a quitar", "mp"],
 
     // Recaps diarios
     date: ["la fecha", "f"],
@@ -169,6 +181,8 @@ const describeValidationError = (detail) => {
 
     if (RATINGS_RULE_MESSAGES[detail.type])
         return RATINGS_RULE_MESSAGES[detail.type]
+
+    if (EDIT_RULE_MESSAGES[detail.type]) return EDIT_RULE_MESSAGES[detail.type]
 
     if (detail.type === "date.range")
         return "La fecha hasta no puede ser anterior a la fecha desde"
@@ -266,6 +280,7 @@ const summarizeValidationErrors = (messages) => {
 }
 
 module.exports = {
+    EDIT_RULE_MESSAGES,
     FIELD_LABELS,
     MATCH_RULE_MESSAGES,
     RATINGS_RULE_MESSAGES,

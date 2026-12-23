@@ -3,6 +3,7 @@ const test = require("node:test")
 const mongoose = require("mongoose")
 
 const editsModel = require("../dao/models/edits")
+const editTagsModel = require("../dao/models/editTags")
 
 test("edits normalize required Cloudinary strings", async () => {
     const edit = new editsModel({
@@ -35,4 +36,51 @@ test("timestamps are managed only by the schema timestamps option", () => {
     assert.ok(editsModel.schema.path("createdAt"))
     assert.ok(editsModel.schema.path("updatedAt"))
     assert.equal(editsModel.schema.path("createdAt").defaultValue, undefined)
+})
+
+test("edits default to no tags and keep tag references", async () => {
+    const tagId = new mongoose.Types.ObjectId()
+    const untagged = new editsModel({
+        user: new mongoose.Types.ObjectId(),
+        url: "https://example.test/edit.png",
+        public_id: "edits/example",
+    })
+    const tagged = new editsModel({
+        user: new mongoose.Types.ObjectId(),
+        url: "https://example.test/edit.png",
+        public_id: "edits/example",
+        tags: [tagId],
+    })
+
+    await untagged.validate()
+    await tagged.validate()
+
+    assert.deepEqual([...untagged.tags], [])
+    assert.deepEqual(tagged.tags.map(String), [String(tagId)])
+    assert.ok(editsModel.schema.indexes().some(([fields]) => fields.tags === 1))
+})
+
+test("edit tags normalize names for case-insensitive uniqueness", async () => {
+    const tag = new editTagsModel({ name: "  Goles   de   tiro libre " })
+
+    await tag.validate()
+
+    assert.equal(tag.name, "Goles de tiro libre")
+    assert.equal(tag.normalizedName, "goles de tiro libre")
+    assert.ok(
+        editTagsModel.schema
+            .indexes()
+            .some(
+                ([fields, options]) =>
+                    fields.normalizedName === 1 && options.unique === true
+            )
+    )
+})
+
+test("edit tags reject blank and too long names", () => {
+    const blank = new editTagsModel({ name: "   " })
+    const tooLong = new editTagsModel({ name: "x".repeat(41) })
+
+    assert.ok(blank.validateSync().errors.name)
+    assert.ok(tooLong.validateSync().errors.name)
 })
