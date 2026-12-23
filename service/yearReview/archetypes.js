@@ -1,7 +1,10 @@
-// D6: arquetipo del jugador. Las reglas (`ARCHETYPE_RULES`) se evalúan en
-// orden y gana la primera que se cumple; `competitor` es el fallback. Cada
-// resultado trae `reason`, una oración en voseo con los números, que el modelo
-// solo narra.
+// D6: personaje (arquetipo) de cada jugador. Las reglas (`ARCHETYPE_RULES`) se
+// evalúan en orden de prioridad y cada personaje es EXCLUSIVO: si lo cumplen
+// varios jugadores se lo lleva el más fuerte (`STRENGTH`, con el desempate
+// general), y los demás siguen con las reglas que quedan. Los que no se quedan
+// con ninguno reciben `competitor` (Ted Lasso), el único personaje compartido.
+// Cada resultado trae `reason`, una oración en voseo con los números, que el
+// modelo solo narra.
 const { ARCHETYPE_RULES } = require("../../config/yearReview")
 const { round } = require("../playerRatings/presentation")
 
@@ -167,22 +170,84 @@ const EVALUATORS = {
     }),
 }
 
-// `player` necesita `tournaments`, `rating`, `performanceVsExpected`,
-// `curiosities`, `rankings` y `totals`.
-const pickArchetype = ({ player, period, year }) => {
-    for (const rule of ARCHETYPE_RULES) {
-        const result = EVALUATORS[rule.key](rule, { player, period, year })
-        if (result) {
-            return {
-                key: rule.key,
-                label: rule.label,
-                reason: result.reason,
-                evidence: result.evidence,
-            }
-        }
-    }
-    // Inalcanzable mientras `competitor` siga al final de las reglas.
-    throw new Error("ARCHETYPE_RULES no tiene fallback")
+// Fuerza con la que un jugador cumple cada regla: se comparan en orden y gana
+// el mayor. Es la medida del personaje; `evidence` ya trae los números.
+const STRENGTH = {
+    collector: (evidence, { player }) => [
+        evidence.titles,
+        player.tournaments.finals ?? 0,
+    ],
+    king: (evidence) => [evidence.daysAsLeader / evidence.daysElapsed],
+    rocket: (evidence) => [evidence.ratingChange],
+    giantKiller: (evidence) => [
+        evidence.differencePercentagePoints,
+        evidence.underdogMatches,
+    ],
+    knockoutBeast: (evidence) => [evidence.edge, evidence.knockoutMatches],
+    wall: (evidence) => [-evidence.goalsAgainstPerMatch],
+    scorer: (evidence) => [evidence.goalsForPerMatch],
+    tireless: (evidence, { player }) => [
+        evidence.matches,
+        player.totals.activeDays ?? 0,
+    ],
+    rollercoaster: (evidence) => [evidence.range],
+    rebuilding: (evidence) => [-evidence.ratingChange],
 }
-
-module.exports = { formatNumber, pickArchetype }
+const compareNumbers = (a, b) => {
+    for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+        const difference = (b[index] ?? 0) - (a[index] ?? 0)
+        if (difference !== 0) return difference
+    }
+    return 0
+}
+// Desempate general: mayor rating al cierre, mayor porcentaje de puntos y
+// después el nombre.
+const compareGeneral = (a, b) =>
+    (b.rating?.end ?? 0) - (a.rating?.end ?? 0) ||
+    (b.totals?.pointsPercentage ?? 0) - (a.totals?.pointsPercentage ?? 0) ||
+    String(a.player.name).localeCompare(String(b.player.name), "es")
+const toArchetype = (rule, result) => ({
+    key: rule.key,
+    label: rule.label,
+    reason: result.reason,
+    evidence: result.evidence,
+})
+// `players`: `[{ player: { id, name }, tournaments, rating, performanceVsExpected,
+// curiosities, rankings, totals }]`. Devuelve un Map id -> personaje.
+const pickArchetypes = ({ players, period, year }) => {
+    const picked = new Map()
+    const fallback = ARCHETYPE_RULES.find((rule) => rule.key === "competitor")
+    for (const rule of ARCHETYPE_RULES) {
+        if (rule === fallback) continue
+        const candidates = players
+            .filter((player) => !picked.has(player.player.id))
+            .map((player) => ({
+                player,
+                result: EVALUATORS[rule.key](rule, { player, period, year }),
+            }))
+            .filter((candidate) => candidate.result)
+        if (candidates.length === 0) continue
+        const strengthOf = ({ player, result }) =>
+            STRENGTH[rule.key](result.evidence, { player })
+        candidates.sort(
+            (a, b) =>
+                compareNumbers(strengthOf(a), strengthOf(b)) ||
+                compareGeneral(a.player, b.player)
+        )
+        const [winner] = candidates
+        picked.set(winner.player.player.id, toArchetype(rule, winner.result))
+    }
+    // Los que no se quedaron con ninguno comparten el fallback.
+    for (const player of players) {
+        if (picked.has(player.player.id)) continue
+        picked.set(
+            player.player.id,
+            toArchetype(
+                fallback,
+                EVALUATORS.competitor(fallback, { player, period, year })
+            )
+        )
+    }
+    return picked
+}
+module.exports = { formatNumber, pickArchetypes }

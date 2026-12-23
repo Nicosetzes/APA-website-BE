@@ -14,7 +14,7 @@ const {
 } = require("../../config/yearReview")
 const { buildRatingTransfers } = require("../playerRatings/history")
 const { buildNameIndex, round } = require("../playerRatings/presentation")
-const { pickArchetype } = require("./archetypes")
+const { pickArchetypes } = require("./archetypes")
 const { awardsWonBy, buildAwards } = require("./awards")
 const { classifyYear, hasYearStarted } = require("./period")
 const { buildRankings } = require("./rankings")
@@ -253,6 +253,16 @@ const buildYearReviewContext = ({
     })
 
     const rankings = buildRankings(players)
+    const withRankings = players.map((player) => ({
+        ...player,
+        rankings: rankings.get(player.player.id),
+    }))
+    // Cada personaje es exclusivo (salvo el fallback): se reparten entre todos.
+    const archetypes = pickArchetypes({
+        players: withRankings,
+        period: period.period,
+        year,
+    })
     const awards = buildAwards({
         players,
         yearEvents,
@@ -273,21 +283,11 @@ const buildYearReviewContext = ({
         },
         eligibility: { eligible, ineligible },
         community: buildCommunity(yearEvents),
-        players: players.map((player) => {
-            const withRankings = {
-                ...player,
-                rankings: rankings.get(player.player.id),
-            }
-            return {
-                ...withRankings,
-                archetype: pickArchetype({
-                    player: withRankings,
-                    period: period.period,
-                    year,
-                }),
-                awardsWon: awardsWonBy(awards, player.player.id),
-            }
-        }),
+        players: withRankings.map((player) => ({
+            ...player,
+            archetype: archetypes.get(player.player.id),
+            awardsWon: awardsWonBy(awards, player.player.id),
+        })),
         awards,
         dataQuality: buildDataQuality({
             yearEvents,

@@ -13,7 +13,7 @@ const {
     computeContextHash,
     hasYearStarted,
 } = require("../service/yearReview")
-const { pickArchetype } = require("../service/yearReview/archetypes")
+const { pickArchetypes } = require("../service/yearReview/archetypes")
 const { buildRankings } = require("../service/yearReview/rankings")
 const {
     buildHeadToHead,
@@ -340,7 +340,11 @@ const archetypePlayer = (overrides = {}) => {
 }
 
 const archetypeOf = (player, daysElapsed = 300) =>
-    pickArchetype({ player, period: { daysElapsed }, year: 2026 })
+    pickArchetypes({
+        players: [{ player: { id: "x", name: "X" }, ...player }],
+        period: { daysElapsed },
+        year: 2026,
+    }).get("x")
 
 test("the first archetype rule wins: collector beats king", () => {
     const king = {
@@ -378,7 +382,7 @@ test("archetype rules follow the D6 order down to the fallback", () => {
 
     const giantKiller = archetypePlayer({
         performanceVsExpected: {
-            underdog: { matches: 15, differencePercentagePoints: 8 },
+            underdog: { matches: 30, differencePercentagePoints: 8 },
         },
     })
     assert.equal(archetypeOf(giantKiller).key, "giantKiller")
@@ -627,4 +631,235 @@ test("each tournament of the section carries its Cloudinary image id", () => {
     })
     const [entry] = playerOf(data, "a").tournaments.list
     assert.equal(entry.cloudinaryId, "tournaments/liga")
+})
+
+// ---------------------------------------------------------------------------
+// D6: los personajes son exclusivos (salvo Ted Lasso)
+// ---------------------------------------------------------------------------
+const groupPlayer = (id, overrides = {}) => ({
+    ...archetypePlayer(),
+    player: { id, name: id.toUpperCase() },
+    ...overrides,
+})
+const pickGroup = (players, daysElapsed = 300) =>
+    pickArchetypes({ players, period: { daysElapsed }, year: 2026 })
+const rating = (overrides = {}) => ({
+    change: 10,
+    daysAsLeader: 0,
+    peak: { rating: 1560 },
+    low: { rating: 1500 },
+    end: 1500,
+    ...overrides,
+})
+test("a personaje is exclusive: the Virrey goes to more titles, then more finals, then the final rating", () => {
+    const players = [
+        groupPlayer("a", {
+            tournaments: { titles: 2, finals: 3 },
+            rating: rating({ end: 1500 }),
+        }),
+        groupPlayer("b", {
+            tournaments: { titles: 2, finals: 4 },
+            rating: rating({ end: 1400 }),
+        }),
+        groupPlayer("c", {
+            tournaments: { titles: 3, finals: 3 },
+            rating: rating({ end: 1300 }),
+        }),
+    ]
+    assert.equal(pickGroup(players).get("c").key, "collector")
+    // Con los mismos títulos, más finales.
+    const sameTitles = [players[0], players[1]]
+    assert.equal(pickGroup(sameTitles).get("b").key, "collector")
+    assert.notEqual(pickGroup(sameTitles).get("a").key, "collector")
+    // Con los mismos títulos y finales, el mayor rating al cierre.
+    const tied = [
+        groupPlayer("a", {
+            tournaments: { titles: 2, finals: 3 },
+            rating: rating({ end: 1500 }),
+        }),
+        groupPlayer("b", {
+            tournaments: { titles: 2, finals: 3 },
+            rating: rating({ end: 1600 }),
+        }),
+    ]
+    assert.equal(pickGroup(tied).get("b").key, "collector")
+    assert.notEqual(pickGroup(tied).get("a").key, "collector")
+})
+test("who loses a personaje keeps going down the rules; the leftovers share Ted Lasso", () => {
+    const king = { daysAsLeader: 250, end: 1600 }
+    const players = [
+        groupPlayer("a", {
+            tournaments: { titles: 2, finals: 2 },
+            rating: rating(king),
+        }),
+        groupPlayer("b", {
+            tournaments: { titles: 2, finals: 1 },
+            rating: rating(king),
+        }),
+        groupPlayer("c"),
+        groupPlayer("d"),
+    ]
+    const picked = pickGroup(players)
+    // A se lleva el Virrey; B, que también lo cumplía, sigue con el Rey.
+    assert.equal(picked.get("a").key, "collector")
+    assert.equal(picked.get("b").key, "king")
+    // C y D no cumplen nada: comparten el fallback.
+    assert.equal(picked.get("c").key, "competitor")
+    assert.equal(picked.get("d").key, "competitor")
+    assert.equal(picked.get("c").label, "Ted Lasso")
+    // Todos los demás personajes son únicos.
+    const keys = [...picked.values()]
+        .map((archetype) => archetype.key)
+        .filter((key) => key !== "competitor")
+    assert.equal(new Set(keys).size, keys.length)
+})
+test("the rule order is the priority, and the rankings rules still need to be #1", () => {
+    const bestOfBoth = groupPlayer("a", {
+        rating: rating({ daysAsLeader: 250 }),
+        rankings: {
+            matches: { value: 120, rank: 1 },
+            goalsForPerMatch: { value: 2, rank: 1 },
+            goalsAgainstPerMatch: { value: 0.9, rank: 1 },
+        },
+    })
+    const second = groupPlayer("b", {
+        rankings: {
+            matches: { value: 100, rank: 2 },
+            goalsForPerMatch: { value: 1.8, rank: 2 },
+            goalsAgainstPerMatch: { value: 1.2, rank: 2 },
+        },
+    })
+    const picked = pickGroup([bestOfBoth, second])
+    // A se queda con el Rey (va antes); el Muro, el Goleador y el Incansable
+    // exigen ser #1 y A ya tiene personaje, así que nadie los recibe.
+    assert.equal(picked.get("a").key, "king")
+    assert.equal(picked.get("b").key, "competitor")
+})
+test("a tie for #1 goes to the strongest, then the general tie-break", () => {
+    const tiedRank = {
+        matches: { value: 120, rank: 1 },
+        goalsForPerMatch: { value: 1.5, rank: 3 },
+        goalsAgainstPerMatch: { value: 1.4, rank: 3 },
+    }
+    const players = [
+        groupPlayer("a", {
+            rankings: tiedRank,
+            totals: { matches: 120, pointsPercentage: 50, activeDays: 30 },
+        }),
+        groupPlayer("b", {
+            rankings: tiedRank,
+            totals: { matches: 120, pointsPercentage: 50, activeDays: 40 },
+        }),
+    ]
+    // Mismos partidos: más días con partidos se lleva a Forrest Gump.
+    assert.equal(pickGroup(players).get("b").key, "tireless")
+    assert.equal(pickGroup(players).get("a").key, "competitor")
+})
+// ---------------------------------------------------------------------------
+// Finales y títulos: final valid:false, ligas y un solo conteo por torneo
+// ---------------------------------------------------------------------------
+const { getFinalPlayoffId } = require("../config/playoffFormats")
+const tournamentsOf = ({ format, outcome, extraMatches = [] }) => {
+    const base = scenario()
+    const matches = [...base, ...extraMatches]
+    const data = buildYearReviewContext({
+        timeline: buildRatingsTimeline(base, { teamStrength: null }),
+        users: USERS,
+        tournaments: [
+            {
+                _id: LIGA.id,
+                name: LIGA.name,
+                format,
+                ongoing: false,
+                closedAt: new Date("2026-07-01T00:00:00Z"),
+                closedAtPrecision: "exact",
+                players: [ANA, BETO, CARO],
+                outcome,
+            },
+        ],
+        matches,
+        year: 2026,
+        now: FINAL_NOW,
+    })
+    return (id) => playerOf(data, id).tournaments
+}
+const ofPlayer = (player) => ({ player, team: { id: 1, name: "Boca" } })
+test("a valid:false final between two teams of the same player is one title and one final", () => {
+    const sameOwnerFinal = match(ANA, 3, ANA, 1, "2026-06-30T20:00:00Z", {
+        type: "playoff",
+        playoff_id: getFinalPlayoffId("playoff"),
+        valid: false,
+        playedAtPrecision: "exact",
+    })
+    const of = tournamentsOf({
+        format: "playoff",
+        outcome: { champion: ofPlayer(ANA), finalist: ofPlayer(ANA) },
+        extraMatches: [sameOwnerFinal],
+    })
+    const ana = of("a")
+    assert.equal(ana.titles, 1)
+    assert.equal(ana.finals, 1)
+    const entry = ana.list.find((item) => item.id === LIGA.id)
+    assert.equal(entry.champion, true)
+    assert.equal(entry.finalist, false)
+    assert.equal(of("b").finals, 0)
+})
+test("in a league the runner-up counts as a finalist and the champion as a title", () => {
+    const of = tournamentsOf({
+        format: "league",
+        outcome: { champion: ofPlayer(ANA), finalist: ofPlayer(BETO) },
+    })
+    assert.equal(of("a").titles, 1)
+    assert.equal(of("a").finals, 1)
+    assert.equal(of("b").titles, 0)
+    assert.equal(of("b").finals, 1)
+    assert.equal(of("c").finals, 0)
+})
+test("a league champion with both top-two teams counts one title and one final", () => {
+    const of = tournamentsOf({
+        format: "league",
+        outcome: { champion: ofPlayer(ANA), finalist: ofPlayer(ANA) },
+    })
+    assert.equal(of("a").titles, 1)
+    assert.equal(of("a").finals, 1)
+    assert.equal(of("b").finals, 0)
+})
+
+test("José Mourinho needs +5 pp over the expected as an underdog, and goes after Michael Jordan", () => {
+    const underdog = (difference, matches = 30) => ({
+        underdog: { matches, differencePercentagePoints: difference },
+    })
+    assert.equal(
+        archetypeOf(archetypePlayer({ performanceVsExpected: underdog(5) }))
+            .key,
+        "giantKiller"
+    )
+    assert.equal(
+        archetypeOf(archetypePlayer({ performanceVsExpected: underdog(4.9) }))
+            .key,
+        "competitor"
+    )
+    assert.equal(
+        archetypeOf(archetypePlayer({ performanceVsExpected: underdog(9, 29) }))
+            .key,
+        "competitor"
+    )
+    // Quien cumple los dos se queda con Michael Jordan, que va antes.
+    const both = archetypePlayer({
+        performanceVsExpected: underdog(9),
+        curiosities: {
+            stages: {
+                regular: { matches: 100, pointsPercentage: 40 },
+                knockout: { matches: 10, pointsPercentage: 50 },
+            },
+        },
+    })
+    assert.equal(archetypeOf(both).key, "knockoutBeast")
+    // Entre dos candidatos a Mourinho gana la mayor diferencia.
+    const picked = pickGroup([
+        groupPlayer("a", { performanceVsExpected: underdog(6.3, 39) }),
+        groupPlayer("b", { performanceVsExpected: underdog(5.4, 59) }),
+    ])
+    assert.equal(picked.get("a").key, "giantKiller")
+    assert.equal(picked.get("b").key, "competitor")
 })

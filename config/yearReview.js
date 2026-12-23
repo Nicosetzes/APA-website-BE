@@ -33,16 +33,16 @@ const ARCHETYPE_RULES = [
     { key: "king", label: "Magnus Carlsen", minLeaderDaysShare: 0.5 },
     { key: "rocket", label: "Charly Alcaraz", minRatingChange: 50 },
     {
-        key: "giantKiller",
-        label: "Rocky Balboa",
-        minUnderdogMatches: 15,
-        minUnderdogDifference: 8,
-    },
-    {
         key: "knockoutBeast",
         label: "Michael Jordan",
         minKnockoutMatches: 10,
         minKnockoutEdge: 10,
+    },
+    {
+        key: "giantKiller",
+        label: "José Mourinho",
+        minUnderdogMatches: 30,
+        minUnderdogDifference: 5,
     },
     {
         key: "wall",
