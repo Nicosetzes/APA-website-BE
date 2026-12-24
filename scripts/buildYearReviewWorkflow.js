@@ -33,7 +33,7 @@ const TIMEZONE = "America/Argentina/Buenos_Aires"
 const YEARLY_CRON = "0 10 1 1 *"
 const MODEL_ID = "claude-sonnet-5-5"
 // Subirla cada vez que cambien los prompts: se guarda en `generation`.
-const PROMPT_VERSION = "year-review-v10"
+const PROMPT_VERSION = "year-review-v11"
 const DISCORD_MAX_LENGTH = 2000
 
 // Las mismas credenciales que usa `tournament-recap.json`.
@@ -59,6 +59,8 @@ const SHARED_RULES = `# GOLDEN RULES (apply to every text)
 - Use ONLY names, numbers, dates, teams, scores and facts that are written in the JSON. NEVER calculate: no sums, differences, averages, percentages of your own, counts you made yourself or rankings you worked out. If a number is not literally written in the JSON, do not write it. You may round a decimal to a whole number.
 - Every sentence must be backed by a field. If you cannot point to the field, delete the sentence. Never invent results, goals, causes, rivalries, quotes, revenge or consequences.
 - Never show internal fields, ids or codes (matchId, playerId, ids, key, evidence, seq, comparable, provisional, English labels). Translate everything into natural Spanish. Never mention the JSON, the data, the backend or the context.
+- Return exactly the fields of the schema: captions has only its own keys, and the closing goes outside captions, at the top level. Aim for about 250 characters per caption and never go over the limits.
+- Write every tournament name exactly as in the JSON (it is "Copa del Mundo 2026", never "Mundial 2026"). Say "máximo" and "mínimo" for the year's best and worst rating, never "pico" or "piso".
 - Plain text only: no Markdown, no lists, no line breaks, no emojis. Keep every limit: headline at most ${TEXT_LIMITS.headline} characters, intro at most ${TEXT_LIMITS.intro}, every caption at most ${TEXT_LIMITS.caption}, closing at most ${TEXT_LIMITS.closing}.
 - Scoring many goals is normal in this game: never present a high goal total as unusual. Praise good defences and clean sheets instead.
 - Write player and team names exactly as in the JSON (English team names stay in English). Never "Maxi": it is "Max".
@@ -185,10 +187,16 @@ const LIMITS = ${JSON.stringify(TEXT_LIMITS)};
 const CAPTION_KEYS = ${JSON.stringify(PLAYER_CAPTION_KEYS)};
 ${NORMALIZE_CODE}
 const errors = [];
+// Un texto que se pasa del máximo se recorta en el último fin de oración que
+// entra, si así conserva al menos el 60 % del máximo. Si no, es un error.
 const asText = (value, path, limit) => {
   if (typeof value !== 'string' || !value.trim()) { errors.push(path + ' está vacío o no es texto'); return ''; }
   const text = value.trim();
-  if (text.length > limit) errors.push(path + ' tiene ' + text.length + ' caracteres (máximo ' + limit + ')');
+  if (text.length <= limit) return text;
+  const head = text.slice(0, limit);
+  const cut = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '), /[.!?]$/.test(head) ? head.length - 1 : -1);
+  if (cut + 1 >= limit * 0.6) return head.slice(0, cut + 1).trim();
+  errors.push(path + ' tiene ' + text.length + ' caracteres (máximo ' + limit + ')');
   return text;
 };
 
@@ -199,7 +207,8 @@ const rawCaptions = out.captions && typeof out.captions === 'object' ? out.capti
 const captions = {};
 for (const key of CAPTION_KEYS) captions[key] = asText(rawCaptions[key], 'captions.' + key, LIMITS.caption);
 for (const key of Object.keys(rawCaptions)) {
-  if (!CAPTION_KEYS.includes(key)) errors.push('captions.' + key + ' no existe');
+  // Una clave de más (por ejemplo "closing" dentro de captions) se ignora.
+  if (!CAPTION_KEYS.includes(key)) continue;
 }
 
 if (!has(headline, name) && !has(intro, name)) errors.push('el titular o la introducción no nombran a ' + name);
@@ -289,10 +298,16 @@ const AWARDS_WON_BY_FIRST_PLAYER = ${JSON.stringify(
 )};
 ${NORMALIZE_CODE}
 const errors = [];
+// Un texto que se pasa del máximo se recorta en el último fin de oración que
+// entra, si así conserva al menos el 60 % del máximo. Si no, es un error.
 const asText = (value, path, limit) => {
   if (typeof value !== 'string' || !value.trim()) { errors.push(path + ' está vacío o no es texto'); return ''; }
   const text = value.trim();
-  if (text.length > limit) errors.push(path + ' tiene ' + text.length + ' caracteres (máximo ' + limit + ')');
+  if (text.length <= limit) return text;
+  const head = text.slice(0, limit);
+  const cut = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '), /[.!?]$/.test(head) ? head.length - 1 : -1);
+  if (cut + 1 >= limit * 0.6) return head.slice(0, cut + 1).trim();
+  errors.push(path + ' tiene ' + text.length + ' caracteres (máximo ' + limit + ')');
   return text;
 };
 
@@ -313,7 +328,8 @@ for (const key of expected) {
   }
 }
 for (const key of Object.keys(rawCaptions)) {
-  if (!expected.includes(key)) errors.push('captions.' + key + ' no corresponde: ese premio no tiene ganador');
+  // Un texto de un premio sin ganador se ignora: no viaja al backend.
+  if (!expected.includes(key)) continue;
 }
 
 // Intros de las listas: solo si la lista tiene partidos, y nombrando a alguien
@@ -399,10 +415,12 @@ if (omitted) playerLines.push('• …y ' + omitted + ' más en la página de pr
 const content = join(header.concat(playerLines, footer)).slice(0, MAX_LENGTH);
 return [{ json: { content } }];`
 
-const textField = (description, maxLength) => ({
+// Sin `maxLength` ni `additionalProperties: false`: si el modelo se pasa por poco
+// o agrega una clave, el parser no corta la ejecución. Los largos y las claves
+// los controla después el nodo de verificación, que dice qué campo falló.
+const textField = (description) => ({
     type: "string",
     minLength: 1,
-    maxLength,
     description,
 })
 
@@ -445,7 +463,6 @@ const PLAYER_OUTPUT_SCHEMA = {
                 ])
             ),
             required: PLAYER_CAPTION_KEYS,
-            additionalProperties: false,
         },
         closing: textField(
             `Cierre mirando al año que viene, hasta ${TEXT_LIMITS.closing} caracteres.`,
@@ -453,7 +470,6 @@ const PLAYER_OUTPUT_SCHEMA = {
         ),
     },
     required: ["headline", "intro", "captions", "closing"],
-    additionalProperties: false,
 }
 
 const AWARDS_OUTPUT_SCHEMA = {
@@ -480,17 +496,14 @@ const AWARDS_OUTPUT_SCHEMA = {
                     ),
                 ])
             ),
-            additionalProperties: false,
         },
         topMatchesIntro: {
             type: "string",
             description: `Intro de la lista de los mejores partidos del año, 2 o 3 oraciones, hasta ${TEXT_LIMITS.listIntro} caracteres. Vacío si la lista está vacía.`,
-            maxLength: TEXT_LIMITS.listIntro,
         },
         topSurprisesIntro: {
             type: "string",
             description: `Intro de la lista de las mayores sorpresas del año, 2 o 3 oraciones, hasta ${TEXT_LIMITS.listIntro} caracteres. Vacío si la lista está vacía.`,
-            maxLength: TEXT_LIMITS.listIntro,
         },
     },
     required: [
@@ -500,7 +513,6 @@ const AWARDS_OUTPUT_SCHEMA = {
         "topMatchesIntro",
         "topSurprisesIntro",
     ],
-    additionalProperties: false,
 }
 
 const connection = (node, type = "main", index = 0) => ({

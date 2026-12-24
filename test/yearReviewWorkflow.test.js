@@ -180,9 +180,12 @@ test("both writers use Sonnet with the Anthropic credential and a structured out
     assert.deepEqual(playerSchema.properties.captions.required, [
         ...PLAYER_CAPTION_KEYS,
     ])
+    // El parser no corta por largo ni por claves de más: eso lo controla el
+    // nodo de verificación, que dice qué campo falló.
+    assert.equal(playerSchema.properties.headline.maxLength, undefined)
     assert.equal(
-        playerSchema.properties.headline.maxLength,
-        TEXT_LIMITS.headline
+        playerSchema.properties.captions.additionalProperties,
+        undefined
     )
     const awardsSchema = JSON.parse(
         nodeNamed("Awards Output Parser").parameters.inputSchema
@@ -483,7 +486,7 @@ test("the code nodes turn the real context into a body the backend accepts", asy
         drawModelVersion: context.meta.drawModelVersion,
         contextHash: context.meta.contextHash,
     })
-    assert.equal(PROMPT_VERSION, "year-review-v10")
+    assert.equal(PROMPT_VERSION, "year-review-v11")
 
     const { error, value } = requestSchemas.postYearReview.body.validate(
         JSON.parse(JSON.stringify(body))
@@ -650,9 +653,50 @@ test("Verify Awards rejects missing winners and captions for awards without a wi
             }),
         /captions\.mostActive no nombra a/
     )
+    // Un texto de un premio sin ganador se ignora: no viaja al backend.
+    const extra = verify({
+        ...valid,
+        captions: { ...valid.captions, extra: "x" },
+    })
+    assert.equal(Object.hasOwn(extra.json.awards.captions, "extra"), false)
+})
+test("Verify Player Review ignores extra caption keys and trims a slightly long text at a sentence end", async () => {
+    const context = await fetchContext()
+    const [{ json: anaInput }] = runCodeNode("Prepare Player Inputs", {
+        input: [context],
+    })
+    const review = playerReview(anaInput.agentData.player)
+    const verify = (output) =>
+        runCodeNode("Verify Player Review", {
+            input: [{ output }],
+            nodes: { "Prepare Player Inputs": [anaInput] },
+        }).json
+    // El caso real de Leo: el modelo metió "closing" dentro de captions.
+    const withExtra = verify({
+        ...review,
+        captions: { ...review.captions, closing: "Otro cierre." },
+    })
+    assert.equal(Object.hasOwn(withExtra.captions, "closing"), false)
+    assert.equal(withExtra.closing, review.closing)
+    // Se pasa del máximo: se recorta en el último fin de oración que entra.
+    const first = "a".repeat(TEXT_LIMITS.caption - 40) + "."
+    const long = `${first} ${"b".repeat(60)}.`
+    const trimmed = verify({
+        ...review,
+        captions: { ...review.captions, rating: long },
+    })
+    assert.equal(trimmed.captions.rating, first)
+    // Sin un fin de oración que conserve el 60 % del máximo, es un error.
     assert.throws(
-        () => verify({ ...valid, captions: { ...valid.captions, extra: "x" } }),
-        /captions\.extra no corresponde/
+        () =>
+            verify({
+                ...review,
+                captions: {
+                    ...review.captions,
+                    rating: `Hola. ${"c".repeat(TEXT_LIMITS.caption)}`,
+                },
+            }),
+        /captions\.rating tiene/
     )
 })
 
