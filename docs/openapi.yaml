@@ -6316,6 +6316,30 @@ components:
                                 winner | players, value, detail }` o `null`
                                 si no hay candidato.
                             additionalProperties: true
+                        topMatches:
+                            type: array
+                            description: >-
+                                Los 10 mejores partidos del año con el mismo
+                                puntaje del Partido del Año, del más alto al
+                                más bajo. Cada uno es `{ rank, score, players,
+                                detail }`, igual que el premio (el primero es
+                                el Partido del Año). No es un premio.
+                            items:
+                                type: object
+                                additionalProperties: true
+                        topSurprises:
+                            type: array
+                            description: >-
+                                Las 10 mayores sorpresas del año con el
+                                criterio del Batacazo del Año, del ganador
+                                menos esperado al más. Cada una es `{ rank,
+                                winnerExpectedScore, players, detail }` (el
+                                ganador primero; la primera es el Batacazo).
+                                Sin partidos de torneos cancelados. No es un
+                                premio.
+                            items:
+                                type: object
+                                additionalProperties: true
                         dataQuality:
                             type: object
                             description: >-
@@ -6367,6 +6391,21 @@ components:
                                 type: string
                                 minLength: 1
                                 maxLength: 300
+                        topMatchesIntro:
+                            type: string
+                            minLength: 1
+                            maxLength: 400
+                            description: >-
+                                Intro de la lista de los mejores partidos.
+                                Obligatoria si el contexto trae `topMatches`
+                                y prohibida si la lista está vacía.
+                        topSurprisesIntro:
+                            type: string
+                            minLength: 1
+                            maxLength: 400
+                            description: >-
+                                Intro de la lista de las mayores sorpresas,
+                                con la misma regla que `topMatchesIntro`.
                 players:
                     type: array
                     minItems: 1
@@ -6542,6 +6581,28 @@ components:
                                     type: string
                                 intro:
                                     type: string
+                                topMatchesIntro:
+                                    type: string
+                                    nullable: true
+                                topSurprisesIntro:
+                                    type: string
+                                    nullable: true
+                        topMatches:
+                            type: array
+                            description: >-
+                                Los mejores partidos del año (ver el contexto
+                                del resumen anual).
+                            items:
+                                type: object
+                                additionalProperties: true
+                        topSurprises:
+                            type: array
+                            description: >-
+                                Las mayores sorpresas del año (ver el
+                                contexto del resumen anual).
+                            items:
+                                type: object
+                                additionalProperties: true
                         players:
                             type: array
                             items:

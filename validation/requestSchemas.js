@@ -682,6 +682,8 @@ module.exports = {
                         reviewText(TEXT_LIMITS.caption)
                     )
                     .required(),
+                topMatchesIntro: reviewText(TEXT_LIMITS.listIntro).optional(),
+                topSurprisesIntro: reviewText(TEXT_LIMITS.listIntro).optional(),
             })
                 .unknown(false)
                 .required(),

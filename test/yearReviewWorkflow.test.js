@@ -354,7 +354,7 @@ const playerReview = ({ player, archetype, headToHead }) => ({
     closing: "Hasta el año que viene.",
 })
 
-const awardsReview = (awards) => ({
+const awardsReview = (awards, data = {}) => ({
     headline: "Premios APA 2026",
     intro: "Llegaron los premios.",
     captions: Object.fromEntries(
@@ -365,6 +365,13 @@ const awardsReview = (awards) => ({
                 .join(" y ")}.`,
         ])
     ),
+    // Las intros de las listas nombran a alguien de cada lista.
+    topMatchesIntro: data.topMatches?.length
+        ? `El partido del año lo ganó ${data.topMatches[0].players[0].name}.`
+        : "",
+    topSurprisesIntro: data.topSurprises?.length
+        ? `La sorpresa más grande fue de ${data.topSurprises[0].players[0].name}.`
+        : "",
 })
 
 test("Resolve Year reports the finished year on Jan 1 and honors the manual parameters", () => {
@@ -456,7 +463,7 @@ test("the code nodes turn the real context into a body the backend accepts", asy
     )
 
     const awards = runCodeNode("Verify Awards", {
-        input: [{ output: awardsReview(context.data.awards) }],
+        input: [{ output: awardsReview(context.data.awards, context.data) }],
         nodes: { "Collect Player Reviews": [collected.json] },
     })
     const [assembled] = runCodeNode("Assemble Year Review", {
@@ -476,7 +483,7 @@ test("the code nodes turn the real context into a body the backend accepts", asy
         drawModelVersion: context.meta.drawModelVersion,
         contextHash: context.meta.contextHash,
     })
-    assert.equal(PROMPT_VERSION, "year-review-v6")
+    assert.equal(PROMPT_VERSION, "year-review-v10")
 
     const { error, value } = requestSchemas.postYearReview.body.validate(
         JSON.parse(JSON.stringify(body))
@@ -518,6 +525,32 @@ test("the code nodes turn the real context into a body the backend accepts", asy
     })
 })
 
+test("Verify Player Review rejects a personaje revealed outside its own caption", async () => {
+    const context = await fetchContext()
+    const [{ json: anaInput }] = runCodeNode("Prepare Player Inputs", {
+        input: [context],
+    })
+    const label = anaInput.agentData.player.archetype.label
+    const review = playerReview(anaInput.agentData.player)
+    const verify = (output) =>
+        runCodeNode("Verify Player Review", {
+            input: [{ output }],
+            nodes: { "Prepare Player Inputs": [anaInput] },
+        })
+    assert.equal(verify(review).json.playerId, "a")
+    assert.throws(
+        () => verify({ ...review, headline: `Ana, ${label} del año` }),
+        /headline adelanta el personaje/
+    )
+    assert.throws(
+        () =>
+            verify({
+                ...review,
+                captions: { ...review.captions, numbers: `Sos ${label}.` },
+            }),
+        /captions\.numbers adelanta el personaje/
+    )
+})
 test("Verify Player Review rejects a missing hijo and an over-length text", async () => {
     const context = await fetchContext()
     const [{ json: anaInput }] = runCodeNode("Prepare Player Inputs", {
@@ -606,7 +639,7 @@ test("Verify Awards rejects missing winners and captions for awards without a wi
             input: [{ output }],
             nodes: { "Collect Player Reviews": [collected.json] },
         })
-    const valid = awardsReview(context.data.awards)
+    const valid = awardsReview(context.data.awards, context.data)
 
     assert.deepEqual(verify(valid).json.awards.captions, valid.captions)
     assert.throws(
@@ -659,4 +692,88 @@ test("Build Discord Message lists the awards and every player link, without ment
     const long = run({ ...context.data, players: many })
     assert.ok(long.length <= DISCORD_MAX_LENGTH, String(long.length))
     assert.match(long, /…y \d+ más en la página de premios/)
+})
+test("Verify Awards checks the list intros and the Discord message points to the lists", async () => {
+    const context = await fetchContext()
+    assert.ok(context.data.topMatches.length > 0)
+    assert.ok(context.data.topSurprises.length > 0)
+    const [collected] = runCodeNode("Collect Player Reviews", {
+        input: [],
+        nodes: { "Fetch Year Review Context": [context] },
+    })
+    // El modelo recibe las listas sin ids ni partes internas.
+    const [first] = collected.json.awardsData.topMatches
+    assert.deepEqual(Object.keys(first), [
+        "rank",
+        "players",
+        "teams",
+        "score",
+        "penalties",
+        "tournament",
+        "phase",
+        "date",
+    ])
+    const [surprise] = collected.json.awardsData.topSurprises
+    assert.ok(Number.isInteger(surprise.chancePercent))
+    assert.ok(["win", "advance"].includes(surprise.chanceKind))
+    const verify = (output) =>
+        runCodeNode("Verify Awards", {
+            input: [{ output }],
+            nodes: { "Collect Player Reviews": [collected.json] },
+        })
+    const valid = awardsReview(context.data.awards, context.data)
+    const { awards } = verify(valid).json
+    assert.equal(awards.topMatchesIntro, valid.topMatchesIntro)
+    assert.equal(awards.topSurprisesIntro, valid.topSurprisesIntro)
+    assert.throws(
+        () => verify({ ...valid, topMatchesIntro: "" }),
+        /topMatchesIntro está vacío/
+    )
+    assert.throws(
+        () => verify({ ...valid, topSurprisesIntro: "Nadie lo vio venir." }),
+        /topSurprisesIntro no nombra a ningún jugador/
+    )
+    assert.throws(
+        () => verify({ ...valid, topMatchesIntro: "x".repeat(401) }),
+        /topMatchesIntro tiene 401 caracteres/
+    )
+    // Con las listas vacías no viaja ninguna intro.
+    const [empty] = runCodeNode("Collect Player Reviews", {
+        input: [],
+        nodes: {
+            "Fetch Year Review Context": [
+                {
+                    ...context,
+                    data: { ...context.data, topMatches: [], topSurprises: [] },
+                },
+            ],
+        },
+    })
+    const emptyAwards = runCodeNode("Verify Awards", {
+        input: [
+            {
+                output: {
+                    ...valid,
+                    topMatchesIntro: "",
+                    topSurprisesIntro: "",
+                },
+            },
+        ],
+        nodes: { "Collect Player Reviews": [empty.json] },
+    }).json.awards
+    assert.equal(Object.hasOwn(emptyAwards, "topMatchesIntro"), false)
+    assert.equal(Object.hasOwn(emptyAwards, "topSurprisesIntro"), false)
+    const content = runCodeNode("Build Discord Message", {
+        input: [],
+        nodes: {
+            "Fetch Year Review Context": [context],
+            "Verify Awards": [{ awards }],
+        },
+    })[0].json.content
+    assert.ok(
+        content.includes(
+            `🔎 Los mejores partidos del año, las mayores sorpresas y todos los premios: <${SITE_URL}/year-review/2026>`
+        )
+    )
+    assert.equal(content.includes("Todos los premios:"), false)
 })

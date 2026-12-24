@@ -58,7 +58,13 @@ const createGetYearReview = (dependencies = {}) => {
                 awardsNarrative: {
                     headline: review.narrative?.awards?.headline ?? null,
                     intro: review.narrative?.awards?.intro ?? null,
+                    topMatchesIntro:
+                        review.narrative?.awards?.topMatchesIntro ?? null,
+                    topSurprisesIntro:
+                        review.narrative?.awards?.topSurprisesIntro ?? null,
                 },
+                topMatches: data.topMatches ?? [],
+                topSurprises: data.topSurprises ?? [],
                 players: data.players.map((entry) => ({
                     player: entry.player,
                     archetype: {

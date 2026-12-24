@@ -217,6 +217,8 @@ test("the year review context returns the contract shape", async (t) => {
             "community",
             "players",
             "awards",
+            "topMatches",
+            "topSurprises",
             "dataQuality",
         ])
         assert.equal(body.data.year, 2026)
@@ -263,6 +265,12 @@ const buildBody = ({ contextVersion, meta, data }) => ({
                         .join(" y ")}.`,
                 ])
         ),
+        ...(data.topMatches.length
+            ? { topMatchesIntro: "Los partidos que más se sufrieron." }
+            : {}),
+        ...(data.topSurprises.length
+            ? { topSurprisesIntro: "Los resultados que nadie vio venir." }
+            : {}),
     },
     players: data.players.map(({ player, archetype, headToHead }) => ({
         playerId: player.id,
@@ -652,6 +660,8 @@ test("GET /api/year-reviews/:year returns the awards page without a secret", asy
             "community",
             "awards",
             "awardsNarrative",
+            "topMatches",
+            "topSurprises",
             "players",
             "createdAt",
             "revision",
@@ -662,7 +672,12 @@ test("GET /api/year-reviews/:year returns the awards page without a secret", asy
         assert.deepEqual(data.awardsNarrative, {
             headline: saved.awards.headline,
             intro: saved.awards.intro,
+            topMatchesIntro: saved.awards.topMatchesIntro ?? null,
+            topSurprisesIntro: saved.awards.topSurprisesIntro ?? null,
         })
+        // Las listas de la comunidad salen del contexto guardado.
+        assert.deepEqual(data.topMatches, stored.data.topMatches)
+        assert.deepEqual(data.topSurprises, stored.data.topSurprises)
         for (const [key, award] of Object.entries(data.awards)) {
             if (stored.data.awards[key] === null) {
                 assert.equal(award, null, key)

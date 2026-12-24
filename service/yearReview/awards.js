@@ -12,6 +12,8 @@ const {
     AWARDS_WON_BY_FIRST_PLAYER,
     HEAD_TO_HEAD_MIN_MATCHES,
     MATCH_OF_THE_YEAR,
+    TOP_MATCHES_LIMIT,
+    TOP_SURPRISES_LIMIT,
 } = require("../../config/yearReview")
 const { displayName, round } = require("../playerRatings/presentation")
 const { findBiggestUpset } = require("../playerRatings/upsets")
@@ -181,7 +183,18 @@ const winnerSideOf = (event) => {
 }
 
 // D8: puntaje del Partido del Año y sus partes.
-const scoreMatch = (event, { ratingScale, provisionalMatches, roundOf }) => {
+// Cuánto pesa una vuelta según la diferencia global con la que terminó la serie:
+// 1 si la serie quedó cerrada (hasta `freeGap` goles) y menos si se definió
+// con comodidad, porque ese partido no movió la aguja de la eliminatoria.
+const seriesRelevanceOf = (seriesGap) => {
+    if (!isNumber(seriesGap)) return 1
+    const { freeGap, step, floor } = MATCH_OF_THE_YEAR.seriesRelevance
+    return Math.max(floor, 1 - step * Math.max(0, seriesGap - freeGap))
+}
+const scoreMatch = (
+    event,
+    { ratingScale, provisionalMatches, roundOf, seriesGapOf = () => null }
+) => {
     const margin = Math.abs(event.scoreP1 - event.scoreP2)
     const hasShootout = isCount(event.shootoutP1) && isCount(event.shootoutP2)
     const winner = winnerSideOf(event)
@@ -195,9 +208,13 @@ const scoreMatch = (event, { ratingScale, provisionalMatches, roundOf }) => {
             ? 1 - event.expectedP1
             : null
     const surprise = winner !== null && !provisional ? 1 - winnerExpected : 0
-    const closeness = hasShootout
-        ? 1
-        : MATCH_OF_THE_YEAR.closenessByMargin[margin] ?? 0
+    // Si ganó el que no era favorito (el rival era al menos "favorito"), el
+    // margen no le resta: una goleada así es un batacazo más contundente.
+    const underdogWin = surprise >= MATCH_OF_THE_YEAR.underdogMinRivalExpected
+    const closeness =
+        hasShootout || underdogWin
+            ? 1
+            : MATCH_OF_THE_YEAR.closenessByMargin[margin] ?? 0
     const quality = qualityOf(event, ratingScale)
     const matchRound = roundOf(event)
     const stageWeight =
@@ -217,56 +234,135 @@ const scoreMatch = (event, { ratingScale, provisionalMatches, roundOf }) => {
         weights.closeness * closeness +
         weights.quality * quality
 
+    const seriesGap = seriesGapOf(event)
+    const seriesRelevance = seriesRelevanceOf(seriesGap)
     return {
         winner,
-        score: Math.round(100 * stageWeight * weighted + closeBonus),
+        score: Math.round(
+            (100 * stageWeight * weighted + closeBonus) * seriesRelevance
+        ),
         parts: {
             stageWeight,
             surprise: round(surprise, 3),
             closeness: round(closeness, 3),
             quality: round(quality, 3),
             closeBonus,
+            seriesGap: isNumber(seriesGap) ? seriesGap : null,
+            seriesRelevance: round(seriesRelevance, 2),
         },
     }
 }
 
-// D8: Partido del Año. Ante igual puntaje, el que se jugó después.
-const matchOfTheYear = ({ yearEvents, config, roundOf, matchRef, names }) => {
+// D8: todos los partidos del año con su puntaje, del más alto al más bajo. Ante
+// igual puntaje, el que se jugó después.
+const rankScoredMatches = ({ yearEvents, config, roundOf, seriesGapOf }) => {
     const ratingScale = ratingScaleOf(yearEvents)
-    let best = null
-    for (const event of yearEvents) {
-        const scored = scoreMatch(event, {
-            ratingScale,
-            provisionalMatches: config.provisionalMatches,
-            roundOf,
-        })
-        if (
-            !best ||
-            scored.score > best.score ||
-            (scored.score === best.score && event.seq > best.event.seq)
-        ) {
-            best = { ...scored, event }
-        }
-    }
-    if (!best) return null
-
-    // El partido se cuenta desde el ganador (o desde P1 en un empate).
-    const { event } = best
-    const first = best.winner === "p2" ? event.p2 : event.p1
+    return yearEvents
+        .map((event) => ({
+            event,
+            ...scoreMatch(event, {
+                ratingScale,
+                provisionalMatches: config.provisionalMatches,
+                roundOf,
+                seriesGapOf,
+            }),
+        }))
+        .sort((a, b) => b.score - a.score || b.event.seq - a.event.seq)
+}
+// Un partido puntuado, contado desde el ganador (o desde P1 en un empate).
+const describeScoredMatch = ({ scored, matchRef, names }) => {
+    const { event } = scored
+    const first = scored.winner === "p2" ? event.p2 : event.p1
     const second = first === event.p1 ? event.p2 : event.p1
     const player = (side) => ({ id: side.id, name: displayName(names, side) })
-    return withPlayers(
-        "matchOfTheYear",
-        [player(first), player(second)],
-        best.score,
-        {
+    return {
+        players: [player(first), player(second)],
+        detail: {
             match: matchRef(toEntry(event, first.id)),
-            decided: best.winner !== null,
-            parts: best.parts,
-        }
-    )
+            decided: scored.winner !== null,
+            parts: scored.parts,
+        },
+    }
 }
-
+// D8: Partido del Año.
+const matchOfTheYear = ({
+    yearEvents,
+    config,
+    roundOf,
+    matchRef,
+    names,
+    seriesGapOf,
+}) => {
+    const [best] = rankScoredMatches({
+        yearEvents,
+        config,
+        roundOf,
+        seriesGapOf,
+    })
+    if (!best) return null
+    const { players, detail } = describeScoredMatch({
+        scored: best,
+        matchRef,
+        names,
+    })
+    return withPlayers("matchOfTheYear", players, best.score, detail)
+}
+// Los mejores partidos del año con el mismo puntaje del Partido del Año (el
+// primero es el premio). No es un premio: es una lista de la comunidad.
+const topMatchesOfTheYear = ({
+    yearEvents,
+    config,
+    roundOf,
+    matchRef,
+    names,
+    seriesGapOf,
+    limit = TOP_MATCHES_LIMIT,
+}) =>
+    rankScoredMatches({ yearEvents, config, roundOf, seriesGapOf })
+        .slice(0, limit)
+        .map((scored, index) => ({
+            rank: index + 1,
+            score: scored.score,
+            ...describeScoredMatch({ scored, matchRef, names }),
+        }))
+// Las mayores sorpresas del año con el criterio del Batacazo del Año
+// (`findBiggestUpset`): partidos con ganador (sin empates ni penales) en los que
+// el ganador tenía menos de 0,5 de puntaje esperado, del menos esperado al más.
+// Ante igual puntaje esperado, el primero en el orden del motor. El primero es
+// el Batacazo. No es un premio: es una lista de la comunidad.
+const topSurprisesOfTheYear = ({
+    yearEvents,
+    matchRef,
+    names,
+    limit = TOP_SURPRISES_LIMIT,
+}) =>
+    yearEvents
+        .filter((event) => event.resultP1 === 1 || event.resultP1 === 0)
+        .map((event) => {
+            const p1Won = event.resultP1 === 1
+            return {
+                event,
+                p1Won,
+                expected: p1Won ? event.expectedP1 : 1 - event.expectedP1,
+            }
+        })
+        .filter((item) => isNumber(item.expected) && item.expected < 0.5)
+        .sort((a, b) => a.expected - b.expected || a.event.seq - b.event.seq)
+        .slice(0, limit)
+        .map(({ event, p1Won, expected }, index) => {
+            const winner = p1Won ? event.p1 : event.p2
+            const loser = p1Won ? event.p2 : event.p1
+            const player = (side) => ({
+                id: side.id,
+                name: displayName(names, side),
+            })
+            return {
+                rank: index + 1,
+                winnerExpectedScore: round(expected, 3),
+                players: [player(winner), player(loser)],
+                detail: { match: matchRef(toEntry(event, winner.id)) },
+            }
+        })
 // D9: Rivalidad del Año entre dos elegibles con al menos
 // `HEAD_TO_HEAD_MIN_MATCHES` partidos en el año:
 //   round(partidos * (1 - |victoriasA - victoriasB| / partidos) *
@@ -499,21 +595,28 @@ const buildAwards = ({
     names,
     roundOf,
     matchRef,
+    seriesGapOf,
+    matchAwardEvents = yearEvents,
 }) => {
     const awards = {
         playerOfTheYear: playerOfTheYear(players),
         biggestRatingGain: biggestRatingGain(players),
         mostImprovedPlayer: mostImprovedPlayer(players),
-        upsetOfTheYear: upsetOfTheYear(yearEvents, names),
+        upsetOfTheYear: upsetOfTheYear(matchAwardEvents, names),
         matchOfTheYear: matchOfTheYear({
-            yearEvents,
+            yearEvents: matchAwardEvents,
             config,
             roundOf,
             matchRef,
             names,
+            seriesGapOf,
         }),
         rivalryOfTheYear: rivalryOfTheYear({ yearEvents, eligibleIds, names }),
-        biggestWin: biggestWin({ yearEvents, matchRef, names }),
+        biggestWin: biggestWin({
+            yearEvents: matchAwardEvents,
+            matchRef,
+            names,
+        }),
         topAttack: topAttack(players),
         topDefense: topDefense(players),
         mostActive: mostActive(players),
@@ -543,4 +646,6 @@ module.exports = {
     matchOfTheYear,
     rivalryOfTheYear,
     scoreMatch,
+    topMatchesOfTheYear,
+    topSurprisesOfTheYear,
 }

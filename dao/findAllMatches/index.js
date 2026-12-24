@@ -2,7 +2,7 @@ const { comparePlayedAtDesc } = require("../../utils/playedAt")
 const matchesModel = require("./../models/matches.js")
 
 const PROJECTION =
-    "playerP1 teamP1 scoreP1 playerP2 teamP2 scoreP2 outcome tournament type playoff_id playedAt playedAtPrecision"
+    "playerP1 teamP1 scoreP1 playerP2 teamP2 scoreP2 outcome tournament type playoff_id leg playedAt playedAtPrecision"
 
 // `includeAllPlayoffs` suma, en la misma query, los partidos de playoff sin
 // jugar o `valid: false` que necesitan las rachas por torneo. El caller tiene

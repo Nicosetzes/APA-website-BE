@@ -4,10 +4,11 @@
 // poder ajustarlos sin tocar los builders (`service/yearReview`).
 
 const { normalizeText } = require("./tournamentRecap")
+const { FAVORITE_LEVELS } = require("./assistant")
 
 // Se publica en cada contexto y se guarda en `generation.contextVersion`. Subirla
 // cuando cambie la forma del contexto.
-const CONTEXT_VERSION = "year-review-3"
+const CONTEXT_VERSION = "year-review-4"
 
 // D4: partidos mínimos del año para recibir el resumen. Es el ÚNICO lugar donde
 // vive el número: el contexto lo expone en `data.config.minMatches` y n8n y el
@@ -31,18 +32,18 @@ const LAST_YEAR = 2100
 const ARCHETYPE_RULES = [
     { key: "collector", label: "El Virrey Bianchi", minTitles: 2 },
     { key: "king", label: "Magnus Carlsen", minLeaderDaysShare: 0.5 },
-    { key: "rocket", label: "Charly Alcaraz", minRatingChange: 50 },
-    {
-        key: "knockoutBeast",
-        label: "Michael Jordan",
-        minKnockoutMatches: 10,
-        minKnockoutEdge: 10,
-    },
+    { key: "rocket", label: "Charly Alcaraz", minRatingChange: 30 },
     {
         key: "giantKiller",
         label: "José Mourinho",
         minUnderdogMatches: 30,
         minUnderdogDifference: 5,
+    },
+    {
+        key: "knockoutBeast",
+        label: "Michael Jordan",
+        minKnockoutMatches: 10,
+        minKnockoutEdge: 5,
     },
     {
         key: "wall",
@@ -54,9 +55,9 @@ const ARCHETYPE_RULES = [
         label: "Cristiano Ronaldo",
         rankingMetric: "goalsForPerMatch",
     },
-    { key: "tireless", label: "Forrest Gump", rankingMetric: "matches" },
-    { key: "rollercoaster", label: "Mario Balotelli", minRatingRange: 100 },
-    { key: "rebuilding", label: "Ricky Centurión", maxRatingChange: -50 },
+    { key: "tireless", label: "Javier Zanetti", rankingMetric: "matches" },
+    { key: "rollercoaster", label: "Mario Balotelli", minRatingRange: 75 },
+    { key: "rebuilding", label: "Ricky Centurión", maxRatingChange: -30 },
     { key: "competitor", label: "Ted Lasso" },
 ]
 
@@ -100,9 +101,23 @@ const AWARD_LABELS = {
 //           35% calidad) + bonus por cruce cerrado)
 // `closenessByMargin[d]` es la cercanía con diferencia de gol `d` (un partido
 // definido por penales vale 1); desde `closenessByMargin.length` vale 0.
+// Cantidad de partidos de las listas de la comunidad: los mejores partidos y las
+// mayores sorpresas del año.
+const TOP_MATCHES_LIMIT = 10
+const TOP_SURPRISES_LIMIT = 10
+// Vuelta de una serie a dos piernas: si la serie terminó con una diferencia
+// global de más de `freeGap` goles, el partido no movió la aguja y su puntaje se
+// multiplica por `max(floor, 1 - step * (diferencia - freeGap))`.
+// `underdogMinRivalExpected`: si el rival del ganador tenía al menos ese puntaje
+// esperado (el corte de "favorito" del asistente, 64,5 %), la cercanía vale 1
+// sin importar el margen.
 const MATCH_OF_THE_YEAR = {
     weights: { surprise: 0.45, closeness: 0.2, quality: 0.35 },
     closenessByMargin: [1, 1, 2 / 3, 1 / 3],
+    underdogMinRivalExpected:
+        FAVORITE_LEVELS.find((level) => level.label === "favorito").minScore /
+        1000,
+    seriesRelevance: { freeGap: 1, step: 0.1, floor: 0.5 },
 }
 
 // Claves de `captions` de cada jugador en el body de `POST /api/year-reviews`.
@@ -124,7 +139,15 @@ const TEXT_LIMITS = {
     intro: 600,
     caption: 300,
     closing: 400,
+    // Intro de cada lista de la comunidad (mejores partidos, sorpresas).
+    listIntro: 400,
 }
+// Listas de la comunidad de la página de premios y la clave de su intro en
+// `narrative.awards`.
+const COMMUNITY_LISTS = [
+    { key: "topMatches", introKey: "topMatchesIntro" },
+    { key: "topSurprises", introKey: "topSurprisesIntro" },
+]
 
 const MONTH_LABELS = [
     "Enero",
@@ -235,6 +258,29 @@ const checkYearReviewCoherence = ({ context, body }) => {
         }
     }
 
+    // Listas de la comunidad: una intro si la lista tiene partidos, y ninguna si
+    // está vacía.
+    for (const { key, introKey } of COMMUNITY_LISTS) {
+        const hasList = (context?.[key] ?? []).length > 0
+        const intro = body?.awards?.[introKey]
+        if (hasList && typeof intro !== "string") {
+            issues.push(
+                issue(
+                    `awards.${introKey}`,
+                    "missing_list_intro",
+                    "Falta la intro de la lista"
+                )
+            )
+        } else if (!hasList && intro !== undefined) {
+            issues.push(
+                issue(
+                    `awards.${introKey}`,
+                    "unexpected_list_intro",
+                    "La lista no tiene partidos este año"
+                )
+            )
+        }
+    }
     // Premios: un texto por cada premio con ganador, y solo esos.
     const awards = context?.awards ?? {}
     const captions = body?.awards?.captions ?? {}
@@ -307,6 +353,29 @@ const checkYearReviewCoherence = ({ context, body }) => {
                 )
             )
         }
+        // El personaje es una sorpresa del final: no puede aparecer en ningún
+        // otro texto del jugador (el titular se ve también en la portada).
+        if (label) {
+            const others = [
+                ["headline", entry.headline],
+                ["intro", entry.intro],
+                ["closing", entry.closing],
+                ...PLAYER_CAPTION_KEYS.filter((key) => key !== "archetype").map(
+                    (key) => [`captions.${key}`, entry.captions?.[key]]
+                ),
+            ]
+            for (const [field, text] of others) {
+                if (includesText(text, label)) {
+                    issues.push(
+                        issue(
+                            `${base}.${field}`,
+                            "archetype_spoiler",
+                            "El personaje solo puede aparecer en el texto del personaje"
+                        )
+                    )
+                }
+            }
+        }
 
         const headToHead = entry.captions?.headToHead
         const path = `${base}.captions.headToHead`
@@ -340,6 +409,9 @@ module.exports = {
     HEAD_TO_HEAD_MIN_MATCHES,
     LAST_YEAR,
     MATCH_OF_THE_YEAR,
+    TOP_MATCHES_LIMIT,
+    TOP_SURPRISES_LIMIT,
+    COMMUNITY_LISTS,
     MONTH_LABELS,
     PLAYER_CAPTION_KEYS,
     TEXT_LIMITS,

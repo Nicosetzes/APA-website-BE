@@ -235,3 +235,39 @@ test("hijo and papá must match the context", () => {
         ["players.2.captions.headToHead", "unexpected_papa"],
     ])
 })
+test("the list intros are required with a non-empty list and rejected with an empty one", () => {
+    const withLists = (lists) => ({ ...buildContext(), ...lists })
+    const run = (lists, awardsPatch) => {
+        const body = buildBody()
+        Object.assign(body.awards, awardsPatch)
+        return checkYearReviewCoherence({ context: withLists(lists), body })
+    }
+    const full = { topMatches: [{ rank: 1 }], topSurprises: [{ rank: 1 }] }
+    assert.deepEqual(codes(run(full, {})), [
+        ["awards.topMatchesIntro", "missing_list_intro"],
+        ["awards.topSurprisesIntro", "missing_list_intro"],
+    ])
+    assert.equal(
+        run(full, {
+            topMatchesIntro: "Partidazos.",
+            topSurprisesIntro: "Golpes.",
+        }).ok,
+        true
+    )
+    assert.deepEqual(
+        codes(
+            run({ topMatches: [], topSurprises: [] }, { topMatchesIntro: "x" })
+        ),
+        [["awards.topMatchesIntro", "unexpected_list_intro"]]
+    )
+})
+test("the personaje only appears in its own caption: it is the surprise of the last slide", () => {
+    const spoiled = check((body) => {
+        body.players[0].headline = "Matías, La Muralla del año"
+        body.players[0].captions.numbers = "Fuiste La Muralla de los partidos."
+    })
+    assert.deepEqual(codes(spoiled), [
+        ["players.0.headline", "archetype_spoiler"],
+        ["players.0.captions.numbers", "archetype_spoiler"],
+    ])
+})

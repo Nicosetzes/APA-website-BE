@@ -14,6 +14,7 @@ const {
     hasYearStarted,
 } = require("../service/yearReview")
 const { pickArchetypes } = require("../service/yearReview/archetypes")
+const { createSeriesGapOf } = require("../service/yearReview")
 const { buildRankings } = require("../service/yearReview/rankings")
 const {
     buildHeadToHead,
@@ -123,7 +124,7 @@ const playerOf = (data, id) =>
     data.players.find((player) => player.player.id === id)
 
 test("the year review constants keep the agreed values", () => {
-    assert.equal(CONTEXT_VERSION, "year-review-3")
+    assert.equal(CONTEXT_VERSION, "year-review-4")
     assert.equal(YEAR_REVIEW_MIN_MATCHES, 50)
     assert.equal(ARCHETYPE_RULES[0].key, "collector")
     assert.equal(ARCHETYPE_RULES.at(-1).key, "competitor")
@@ -825,7 +826,45 @@ test("a league champion with both top-two teams counts one title and one final",
     assert.equal(of("b").finals, 0)
 })
 
-test("José Mourinho needs +5 pp over the expected as an underdog, and goes after Michael Jordan", () => {
+test("Charly Alcaraz needs +30, Michael Jordan +5 pp and Ricky Centurión -30", () => {
+    const withChange = (change) =>
+        archetypePlayer({
+            rating: {
+                change,
+                daysAsLeader: 0,
+                peak: { rating: 1560 },
+                low: { rating: 1500 },
+            },
+        })
+    assert.equal(archetypeOf(withChange(30)).key, "rocket")
+    assert.equal(archetypeOf(withChange(29.9)).key, "competitor")
+    assert.equal(archetypeOf(withChange(-30)).key, "rebuilding")
+    assert.equal(archetypeOf(withChange(-29.9)).key, "competitor")
+    const withEdge = (knockout) =>
+        archetypePlayer({
+            curiosities: {
+                stages: {
+                    regular: { matches: 100, pointsPercentage: 40 },
+                    knockout: { matches: 10, pointsPercentage: knockout },
+                },
+            },
+        })
+    assert.equal(archetypeOf(withEdge(45)).key, "knockoutBeast")
+    assert.equal(archetypeOf(withEdge(44.9)).key, "competitor")
+    // El que más subió, la mayor ventaja y la mayor caída se los llevan.
+    const picked = pickGroup([
+        groupPlayer("a", { rating: { ...withChange(35).rating, end: 1600 } }),
+        groupPlayer("b", { rating: { ...withChange(45).rating, end: 1500 } }),
+        groupPlayer("c", { rating: { ...withChange(-35).rating, end: 1400 } }),
+        groupPlayer("d", { rating: { ...withChange(-60).rating, end: 1300 } }),
+    ])
+    assert.equal(picked.get("b").key, "rocket")
+    assert.equal(picked.get("d").key, "rebuilding")
+    assert.equal(picked.get("a").key, "competitor")
+    assert.equal(picked.get("c").key, "competitor")
+    assert.equal(picked.get("a").label, "Ted Lasso")
+})
+test("José Mourinho needs +5 pp over the expected as an underdog, and goes before Michael Jordan", () => {
     const underdog = (difference, matches = 30) => ({
         underdog: { matches, differencePercentagePoints: difference },
     })
@@ -844,7 +883,7 @@ test("José Mourinho needs +5 pp over the expected as an underdog, and goes afte
             .key,
         "competitor"
     )
-    // Quien cumple los dos se queda con Michael Jordan, que va antes.
+    // Quien cumple los dos se queda con José Mourinho, que va antes.
     const both = archetypePlayer({
         performanceVsExpected: underdog(9),
         curiosities: {
@@ -854,7 +893,7 @@ test("José Mourinho needs +5 pp over the expected as an underdog, and goes afte
             },
         },
     })
-    assert.equal(archetypeOf(both).key, "knockoutBeast")
+    assert.equal(archetypeOf(both).key, "giantKiller")
     // Entre dos candidatos a Mourinho gana la mayor diferencia.
     const picked = pickGroup([
         groupPlayer("a", { performanceVsExpected: underdog(6.3, 39) }),
@@ -862,4 +901,101 @@ test("José Mourinho needs +5 pp over the expected as an underdog, and goes afte
     ])
     assert.equal(picked.get("a").key, "giantKiller")
     assert.equal(picked.get("b").key, "competitor")
+})
+
+test("the context lists the top matches of the year, with the award first", () => {
+    const data = contextFor(FINAL_NOW)
+    assert.ok(data.topMatches.length > 0)
+    assert.ok(data.topMatches.length <= 10)
+    assert.equal(data.topMatches[0].score, data.awards.matchOfTheYear.value)
+    assert.deepEqual(
+        data.topMatches[0].players,
+        data.awards.matchOfTheYear.players
+    )
+})
+test("only the second leg of a two-legged series carries the series gap", () => {
+    const leg = (number, playoffId, p1, s1, p2, s2, extra = {}) =>
+        match(p1, s1, p2, s2, "2026-10-19T20:00:00Z", {
+            type: "playoff",
+            playoff_id: playoffId,
+            leg: number,
+            ...extra,
+        })
+    const first = leg(1, 9, ANA, 9, BETO, 2)
+    const second = leg(2, 9, BETO, 5, ANA, 4)
+    // Serie cerrada: 1 gol de diferencia global.
+    const closeFirst = leg(1, 10, ANA, 3, CARO, 2)
+    const closeSecond = leg(2, 10, CARO, 2, ANA, 2)
+    // Serie con una vuelta sin jugar o inválida: no hay diferencia global.
+    const openFirst = leg(1, 11, ANA, 3, DANI, 0)
+    const invalidSecond = leg(2, 11, DANI, 0, ANA, 2, { valid: false })
+    const gapOf = createSeriesGapOf([
+        first,
+        second,
+        closeFirst,
+        closeSecond,
+        openFirst,
+        invalidSecond,
+    ])
+    const eventOf = (item) => ({ matchId: item._id, leg: item.leg })
+    // ANA 13 - BETO 7: la vuelta ganada por BETO no movió la aguja.
+    assert.equal(gapOf(eventOf(second)), 6)
+    assert.equal(gapOf(eventOf(closeSecond)), 1)
+    // La ida y los partidos sin vuelta válida no tienen diferencia.
+    assert.equal(gapOf(eventOf(first)), null)
+    assert.equal(gapOf(eventOf(invalidSecond)), null)
+    assert.equal(gapOf({ matchId: "otro", leg: 2 }), null)
+})
+test("the top matches leave out the matches of cancelled tournaments", () => {
+    const matches = scenario()
+    const withTournament = (valid) =>
+        buildYearReviewContext({
+            timeline: buildRatingsTimeline(matches, { teamStrength: null }),
+            users: USERS,
+            tournaments: [
+                {
+                    _id: LIGA.id,
+                    name: LIGA.name,
+                    format: "league",
+                    ongoing: false,
+                    valid,
+                },
+            ],
+            matches,
+            year: 2026,
+            now: FINAL_NOW,
+        })
+    const ofLiga = (data) =>
+        data.topMatches.filter(
+            (entry) => entry.detail.match.tournament?.id === LIGA.id
+        ).length
+    assert.ok(ofLiga(withTournament(undefined)) > 0)
+    const cancelled = withTournament(false)
+    assert.equal(ofLiga(cancelled), 0)
+    assert.equal(
+        cancelled.awards.matchOfTheYear?.detail.match.tournament?.id ===
+            LIGA.id,
+        false
+    )
+    // Los partidos siguen contando para los totales.
+    assert.equal(
+        playerOf(cancelled, "a").totals.matches,
+        playerOf(withTournament(undefined), "a").totals.matches
+    )
+})
+test("Mario Balotelli needs 75 points between the year's peak and low", () => {
+    const withRange = (low) =>
+        archetypePlayer({
+            rating: {
+                change: 10,
+                daysAsLeader: 0,
+                peak: { rating: 1575 },
+                low: { rating: low },
+            },
+        })
+    const balotelli = archetypeOf(withRange(1500))
+    assert.equal(balotelli.key, "rollercoaster")
+    assert.equal(balotelli.label, "Mario Balotelli")
+    assert.match(balotelli.reason, /hubo 75 puntos de rating/)
+    assert.equal(archetypeOf(withRange(1500.1)).key, "competitor")
 })

@@ -10,6 +10,8 @@ const {
     matchOfTheYear,
     rivalryOfTheYear,
     scoreMatch,
+    topMatchesOfTheYear,
+    topSurprisesOfTheYear,
 } = require("../service/yearReview/awards")
 const { createMatchRef } = require("../service/yearReview/player")
 
@@ -531,4 +533,150 @@ test("the upset of the year is the same as /ratings/period highlights.biggestUps
     const [first, second] = awards.matchOfTheYear.players
     assert.ok(awardsWonBy(awards, first.id).includes("matchOfTheYear"))
     assert.ok(awardsWonBy(awards, second.id).includes("matchOfTheYear"))
+})
+test("the top matches of the year use the Partido del Año score, and the first one is the award", () => {
+    const yearEvents = [
+        event(1, "a", 0, "b", 1),
+        event(2, "c", 0, "d", 1),
+        event(3, "a", 5, "c", 0),
+        event(4, "b", 2, "d", 2, { shootoutP1: 4, shootoutP2: 3 }),
+    ]
+    const args = {
+        yearEvents,
+        config: RATING_CONFIG,
+        roundOf: noRound,
+        matchRef,
+        names: NAMES,
+    }
+    const top = topMatchesOfTheYear(args)
+    assert.equal(top.length, 4)
+    assert.deepEqual(
+        top.map((entry) => entry.rank),
+        [1, 2, 3, 4]
+    )
+    for (let index = 1; index < top.length; index += 1) {
+        assert.ok(top[index - 1].score >= top[index].score)
+    }
+    // El primero es el Partido del Año.
+    const award = matchOfTheYear(args)
+    assert.equal(top[0].score, award.value)
+    assert.deepEqual(top[0].players, award.players)
+    assert.deepEqual(top[0].detail, award.detail)
+    // El límite recorta la lista y sin partidos la lista es vacía.
+    assert.equal(topMatchesOfTheYear({ ...args, limit: 2 }).length, 2)
+    assert.deepEqual(topMatchesOfTheYear({ ...args, yearEvents: [] }), [])
+})
+test("a second leg that left the series decided by 2 or more goals weighs less", () => {
+    const yearEvents = [
+        event(1, "a", 5, "b", 4),
+        event(2, "c", 5, "d", 4),
+        event(3, "a", 5, "c", 4),
+        event(4, "b", 5, "d", 4),
+    ]
+    const base = {
+        yearEvents,
+        config: RATING_CONFIG,
+        roundOf: noRound,
+        matchRef,
+        names: NAMES,
+    }
+    const scoreOf = (matchId, seriesGapOf) =>
+        topMatchesOfTheYear({ ...base, seriesGapOf }).find(
+            (entry) => entry.detail.match.matchId === matchId
+        )
+    // El puntaje se redondea una sola vez, al final: puede diferir en 1.
+    const near = (actual, expected) =>
+        assert.ok(Math.abs(actual - expected) <= 1, `${actual} vs ${expected}`)
+    const none = scoreOf("e1", undefined)
+    assert.equal(none.detail.parts.seriesGap, null)
+    assert.equal(none.detail.parts.seriesRelevance, 1)
+    const gapOf = (gap) => (item) => item.matchId === "e1" ? gap : null
+    // Serie cerrada (hasta 1 gol): no pierde peso.
+    assert.equal(scoreOf("e1", gapOf(1)).score, none.score)
+    // 2 goles: -10 %; 4 goles: -30 %; el piso es la mitad.
+    near(scoreOf("e1", gapOf(2)).score, none.score * 0.9)
+    assert.equal(scoreOf("e1", gapOf(2)).detail.parts.seriesGap, 2)
+    near(scoreOf("e1", gapOf(4)).score, none.score * 0.7)
+    assert.equal(scoreOf("e1", gapOf(9)).detail.parts.seriesRelevance, 0.5)
+    near(scoreOf("e1", gapOf(9)).score, none.score * 0.5)
+    // Los demás partidos no cambian.
+    assert.equal(scoreOf("e2", gapOf(9)).score, scoreOf("e2", undefined).score)
+})
+test("an underdog win is not penalized by the margin when the rival was at least favorito (64.5%)", () => {
+    const scored = (expectedP1, scoreP1, scoreP2) =>
+        scoreMatch(event(1, "a", scoreP1, "b", scoreP2, { expectedP1 }), {
+            ratingScale: null,
+            provisionalMatches: RATING_CONFIG.provisionalMatches,
+            roundOf: noRound,
+        })
+    // a gana 7-2 con 21 % de chances (b era favorito): cercanía 1.
+    assert.equal(scored(0.21, 7, 2).parts.closeness, 1)
+    // Justo en el corte (b con 64,5 %): también.
+    assert.equal(scored(0.355, 7, 2).parts.closeness, 1)
+    // a con 45 %: el duelo era parejo y la goleada sigue restando.
+    assert.equal(scored(0.45, 7, 2).parts.closeness, 0)
+    assert.equal(scored(0.36, 7, 2).parts.closeness, 0)
+    // Si gana el favorito, el margen resta como siempre.
+    assert.equal(scored(0.79, 7, 2).parts.closeness, 0)
+    assert.equal(scored(0.79, 3, 2).parts.closeness, 1)
+    // El batacazo por goleada puntúa como uno por un gol (sin el bonus de
+    // cruce cerrado, que es solo de eliminación).
+    assert.equal(scored(0.21, 7, 2).score, scored(0.21, 3, 2).score)
+})
+test("matches of cancelled tournaments do not compete for the match awards", () => {
+    const cancelled = { tournament: "Liga cancelada", tournamentId: "t-x" }
+    const yearEvents = [
+        // La mayor goleada, el mayor batacazo y el mejor partido, en el
+        // torneo cancelado.
+        event(1, "a", 12, "b", 0, { ...cancelled, expectedP1: 0.05 }),
+        event(2, "c", 3, "d", 1, { expectedP1: 0.4 }),
+    ]
+    const awards = buildAwards({
+        players: [],
+        yearEvents,
+        matchAwardEvents: yearEvents.filter(
+            (item) => item.tournamentId !== "t-x"
+        ),
+        eligibleIds: [],
+        config: RATING_CONFIG,
+        names: NAMES,
+        roundOf: noRound,
+        matchRef,
+    })
+    for (const key of ["matchOfTheYear", "upsetOfTheYear", "biggestWin"]) {
+        assert.equal(awards[key].players[0].name, "Caro", key)
+    }
+})
+test("the top surprises follow the Batacazo criterion and the first one is the award", () => {
+    const yearEvents = [
+        event(1, "a", 2, "b", 1, { expectedP1: 0.3 }),
+        event(2, "c", 0, "d", 1, { expectedP1: 0.9 }),
+        // Empate (y los penales, que también son 0,5): no cuentan.
+        event(3, "a", 1, "c", 1, { expectedP1: 0.05 }),
+        // Ganó el favorito: no es sorpresa.
+        event(4, "b", 3, "d", 0, { expectedP1: 0.7 }),
+        event(5, "b", 0, "a", 2, { expectedP1: 0.8 }),
+    ]
+    const top = topSurprisesOfTheYear({ yearEvents, matchRef, names: NAMES })
+    assert.deepEqual(
+        top.map((entry) => [entry.rank, entry.winnerExpectedScore]),
+        [
+            [1, 0.1],
+            [2, 0.2],
+            [3, 0.3],
+        ]
+    )
+    // Ganador primero, contado desde él.
+    assert.deepEqual(
+        top[0].players.map((player) => player.name),
+        ["Dani", "Caro"]
+    )
+    assert.deepEqual(top[0].detail.match.score, { for: 1, against: 0 })
+    const upset = findBiggestUpset(yearEvents, NAMES)
+    assert.equal(top[0].detail.match.matchId, upset.matchId)
+    assert.equal(
+        topSurprisesOfTheYear({ yearEvents, matchRef, names: NAMES, limit: 1 })
+            .length,
+        1
+    )
 })

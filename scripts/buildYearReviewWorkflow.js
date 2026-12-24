@@ -33,7 +33,7 @@ const TIMEZONE = "America/Argentina/Buenos_Aires"
 const YEARLY_CRON = "0 10 1 1 *"
 const MODEL_ID = "claude-sonnet-5-5"
 // Subirla cada vez que cambien los prompts: se guarda en `generation`.
-const PROMPT_VERSION = "year-review-v6"
+const PROMPT_VERSION = "year-review-v10"
 const DISCORD_MAX_LENGTH = 2000
 
 // Las mismas credenciales que usa `tournament-recap.json`.
@@ -63,7 +63,11 @@ const SHARED_RULES = `# GOLDEN RULES (apply to every text)
 - Scoring many goals is normal in this game: never present a high goal total as unusual. Praise good defences and clean sheets instead.
 - Write player and team names exactly as in the JSON (English team names stay in English). Never "Maxi": it is "Max".
 - When isPreview is true the year is not over: say "en lo que va del año" or "hasta ahora" and never talk as if it finished.
-- If a section has no data (null or an empty list), say so briefly and neutrally, or skip that detail. Never fill it with invented facts.`
+- If a section has no data (null or an empty list), say so briefly and neutrally, or skip that detail. Never fill it with invented facts.
+# GALLARTIE (inside joke of the group)
+"Gallartie" is the nickname of Santi, a player of the group, because he loves to draw. The "Gallartie del Año" award (mostDraws) is named after him. If Santi wins it, celebrate that he lived up to his own nickname. If someone else wins it, joke that they took Santi's nickname for a year. Use the nickname only for Santi or for that award, and never write numbers about Santi that are not in the JSON.
+# MERIENDA (inside joke of the group)
+Years ago the group used to meet in person to play, and what they were going to eat ("la merienda") was as important as the matches. The "Merienda del Año" award (worstEffectiveness) goes to the player with the fewest sporting achievements of the year: say it with affection and humor, as if that player came more for the merienda than for the points. Never be cruel or mocking, and never invent food, places or meetings.`
 
 const PLAYER_SYSTEM_PROMPT = `You write the "Resumen APA" of ONE player: their personal review of the year, for a group of friends who play PlayStation FIFA tournaments against each other. Write in Spanish from Argentina (Rioplatense: voseo, informal and funny, no insults), talking directly TO the player ("vos"). The texts are short captions for the slides of the player's review page on the website. You receive ONE JSON with the player's year. The backend already computed every number, rank, record, streak, archetype and award. You only write.
 
@@ -74,7 +78,7 @@ ${HIJO_PAPA_RULE}
 player.headToHead.hijo and player.headToHead.papa already hold the result: never re-decide them and never pick another rival. When hijo exists, captions.headToHead says "tu hijo" and names that rival; the same for papa with "tu papá". When one of them is null, omit it: never call anyone "tu hijo" or "tu papá" if the field is null.
 
 # ARCHETYPE
-player.archetype was decided by the backend. captions.archetype must contain player.archetype.label literally and narrate player.archetype.reason with its numbers. The archetype is shown to the player as "Tu personaje": its label is the name of a famous person or character (for example a footballer, a chess player or a movie hero) that the player "es" this year. Say it playfully, with the reason's numbers, and never explain who that person is. Never re-decide, rename or question the archetype.
+player.archetype was decided by the backend. captions.archetype must contain player.archetype.label literally and narrate player.archetype.reason with its numbers. The archetype is shown to the player as "Tu personaje": its label is the name of a famous person or character (for example a footballer, a chess player or a movie hero) that the player "es" this year. Say it playfully, with the reason's numbers, and never explain who that person is. Never re-decide, rename or question the archetype. The archetype is a SURPRISE revealed on the last slide: write player.archetype.label ONLY in captions.archetype. Never mention it, hint at it or talk about "tu personaje" in the headline, the intro, the closing or any other caption.
 
 # HOW TO READ THE JSON
 - year, isPreview, config (minMatches to get a review, headToHeadMinMatches), community (totals of the whole group in the year).
@@ -110,14 +114,18 @@ ${SHARED_RULES}
 # HOW TO READ THE JSON
 - year, isPreview, community (totals of the whole group in the year).
 - awards: only the awards that have a winner. Each one has key, label, winner (one player) or players (two players), value and detail.
-- playerOfTheYear (MVP): titles, final rating and pointsPercentage. biggestRatingGain: the biggest net rating gained in the year (start and end rating in the detail of the player). mostImprovedPlayer (MIP): the player whose net rating improved the most compared with the previous year (value, previousChange and change). mostDraws: the most draws in the year (draws, matches and drawPercentage); call it "Gallartie" the way the label says. upsetOfTheYear: players[0] beat players[1] as the underdog. matchOfTheYear: the most dramatic match of the year, between players[0] and players[1]. rivalryOfTheYear: the most even and tight rivalry, with each player's record. biggestWin: the match with the biggest goal difference of the year (players[0] won, value is the margin). topAttack: the most goals per match (the label is "Atacante del Año"). topDefense: the fewest goals conceded per match ("Defensor del Año"). worstEffectiveness ("Merienda del Año"): the worst pointsPercentage of the year; say it with humor and no cruelty. mostActive: the most matches played (the label is "Manija del Año").
-- players: everyone with a review, with their archetype, matches, pointsPercentage, rating and awardsWon.
-
+- playerOfTheYear (MVP): titles, final rating and pointsPercentage. biggestRatingGain: the biggest net rating gained in the year (start and end rating in the detail of the player). mostImprovedPlayer (MIP): the player whose net rating improved the most compared with the previous year (value, previousChange and change). mostDraws: the most draws in the year (draws, matches and drawPercentage). It is the "Gallartie del Año" (see GALLARTIE). upsetOfTheYear: players[0] beat players[1] as the underdog. matchOfTheYear: the most dramatic match of the year, between players[0] and players[1]. rivalryOfTheYear: the most even and tight rivalry, with each player's record. biggestWin: the match with the biggest goal difference of the year (players[0] won, value is the margin). topAttack: the most goals per match (the label is "Atacante del Año"). topDefense: the fewest goals conceded per match ("Defensor del Año"). worstEffectiveness ("Merienda del Año"): the worst pointsPercentage of the year (see MERIENDA). mostActive: the most matches played (the label is "Manija del Año").
+- players: everyone with a review, with their matches, pointsPercentage, rating and awardsWon.
+- topMatches: the best matches of the year, already ranked by the backend (rank 1 is the matchOfTheYear). Each one has rank, the winner first in players (or both players if it was a draw), their teams, the score, the penalties when there was a shootout, the tournament, the phase and the date. The ranking rewards drama: close results, surprises, knockout rounds and good players and teams.
+- topSurprises: the biggest surprises of the year, already ranked by the backend (rank 1 is the upsetOfTheYear). Each one has rank, the winner and the loser, their teams, the score, the tournament, the phase, the date and chancePercent: the chances the winner had before the match (of winning, or of advancing when chanceKind is "advance").
+- The lists are not awards. Never invent a reason for the order or a score of your own.
 # OUTPUT
 Return ONE JSON object that matches the schema:
 - headline: a title for the awards of the year.
 - intro: 2 or 3 sentences that open the awards.
-- captions: one caption for EACH award in awards, under the same key, and no other keys. Each caption names the winner (or both players), using the award's label, value and detail.`
+- captions: one caption for EACH award in awards, under the same key, and no other keys. Each caption names the winner (or both players), using the award's label, value and detail.
+- topMatchesIntro: 2 or 3 sentences, at most ${TEXT_LIMITS.listIntro} characters, that open the list of the best matches. Talk about rank 1 and, if you want, one or two other matches of the list, with their players, teams, score, tournament or phase. Name at least one player of the list. Never count how many times a player or a tournament appears. If topMatches is empty, return an empty string.
+- topSurprisesIntro: the same for the list of the biggest surprises, at most ${TEXT_LIMITS.listIntro} characters. You may quote the chancePercent of rank 1. If topSurprises is empty, return an empty string.`
 
 const NORMALIZE_CODE = `const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/\\s+/g, ' ').trim();
 const has = (text, fragment) => norm(text).includes(norm(fragment));`
@@ -197,6 +205,13 @@ for (const key of Object.keys(rawCaptions)) {
 if (!has(headline, name) && !has(intro, name)) errors.push('el titular o la introducción no nombran a ' + name);
 const label = player.archetype && player.archetype.label;
 if (label && !has(captions.archetype, label)) errors.push('captions.archetype no dice "' + label + '"');
+// El personaje es una sorpresa del final: solo puede aparecer en su texto.
+if (label) {
+  const others = [['headline', headline], ['intro', intro], ['closing', closing]].concat(CAPTION_KEYS.filter((key) => key !== 'archetype').map((key) => ['captions.' + key, captions[key]]));
+  for (const [field, text] of others) {
+    if (has(text, label)) errors.push(field + ' adelanta el personaje (' + label + ')');
+  }
+}
 
 const headToHead = player.headToHead || {};
 for (const [word, relation] of [['hijo', headToHead.hijo], ['papá', headToHead.papa]]) {
@@ -217,6 +232,21 @@ const COLLECT_PLAYER_REVIEWS_CODE = `// Junta los textos de todos los jugadores 
 const data = $('Fetch Year Review Context').first().json.data;
 const players = $input.all().map((item) => item.json);
 const awards = Object.fromEntries(Object.entries(data.awards).filter(([, award]) => award));
+const PHASES = { round_of_32: '16avos de final', round_of_16: 'octavos de final', quarterfinal: 'cuartos de final', semifinal: 'semifinal', final: 'final' };
+// Partido de una lista, contado desde el ganador, sin ids ni partes internas.
+const listMatch = (entry) => {
+  const match = entry.detail.match;
+  return {
+    rank: entry.rank,
+    players: entry.players.map((player) => player.name),
+    teams: [match.teams && match.teams.for ? match.teams.for.name : null, match.teams && match.teams.against ? match.teams.against.name : null],
+    score: match.score.for + '-' + match.score.against,
+    penalties: match.penalties ? match.penalties.for + '-' + match.penalties.against : null,
+    tournament: match.tournament ? match.tournament.name : null,
+    phase: match.round ? PHASES[match.round] || match.round : match.type === 'playin' ? 'play-in' : 'fase regular',
+    date: match.t ? match.t.slice(0, 10) : null,
+  };
+};
 return [{
   json: {
     players,
@@ -227,11 +257,16 @@ return [{
       awards,
       players: data.players.map((player) => ({
         player: player.player,
-        archetype: { key: player.archetype.key, label: player.archetype.label },
         matches: player.totals.matches,
         pointsPercentage: player.totals.pointsPercentage,
         rating: { start: player.rating.start, end: player.rating.end, change: player.rating.change },
         awardsWon: player.awardsWon,
+      })),
+      topMatches: (data.topMatches || []).map(listMatch),
+      topSurprises: (data.topSurprises || []).map((entry) => ({
+        ...listMatch(entry),
+        chancePercent: entry.detail.match.probability ? Math.round(entry.detail.match.probability.for * 100) : null,
+        chanceKind: entry.detail.match.probability ? entry.detail.match.probability.kind : null,
       })),
     },
   },
@@ -281,8 +316,24 @@ for (const key of Object.keys(rawCaptions)) {
   if (!expected.includes(key)) errors.push('captions.' + key + ' no corresponde: ese premio no tiene ganador');
 }
 
+// Intros de las listas: solo si la lista tiene partidos, y nombrando a alguien
+// de la lista.
+const lists = $('Collect Player Reviews').first().json.awardsData;
+const listIntro = (key, listKey) => {
+  const list = lists[listKey] || [];
+  if (!list.length) return undefined;
+  const text = asText(out[key], key, LIMITS.listIntro);
+  const names = [...new Set(list.flatMap((entry) => entry.players))];
+  if (text && !names.some((name) => has(text, name))) errors.push(key + ' no nombra a ningún jugador de la lista');
+  return text;
+};
+const topMatchesIntro = listIntro('topMatchesIntro', 'topMatches');
+const topSurprisesIntro = listIntro('topSurprisesIntro', 'topSurprises');
 if (errors.length) throw new Error('Verify Awards: ' + errors.join(' | '));
-return { json: { awards: { headline, intro, captions } } };`
+const result = { headline, intro, captions };
+if (topMatchesIntro !== undefined) result.topMatchesIntro = topMatchesIntro;
+if (topSurprisesIntro !== undefined) result.topSurprisesIntro = topSurprisesIntro;
+return { json: { awards: result } };`
 
 const ASSEMBLE_YEAR_REVIEW_CODE = `// Arma el body de POST /api/year-reviews. Los números no viajan: el BE recalcula
 // el contexto y rechaza el guardado si cambió desde que se leyó (D13).
@@ -332,7 +383,7 @@ for (const key of AWARD_KEYS) {
   if (award) header.push((ICONS[key] || '🏅') + ' **' + award.label + '**: ' + who(key, award));
 }
 header.push('', '🎭 A cada uno le tocó un personaje. Entrá a tu resumen y descubrí cuál es:');
-const footer = ['', 'Todos los premios: <' + overview + '>'];
+const footer = ['', '🔎 Los mejores partidos del año, las mayores sorpresas y todos los premios: <' + overview + '>'];
 
 const playerLines = [];
 const join = (lines) => lines.join('\\n');
@@ -431,8 +482,24 @@ const AWARDS_OUTPUT_SCHEMA = {
             ),
             additionalProperties: false,
         },
+        topMatchesIntro: {
+            type: "string",
+            description: `Intro de la lista de los mejores partidos del año, 2 o 3 oraciones, hasta ${TEXT_LIMITS.listIntro} caracteres. Vacío si la lista está vacía.`,
+            maxLength: TEXT_LIMITS.listIntro,
+        },
+        topSurprisesIntro: {
+            type: "string",
+            description: `Intro de la lista de las mayores sorpresas del año, 2 o 3 oraciones, hasta ${TEXT_LIMITS.listIntro} caracteres. Vacío si la lista está vacía.`,
+            maxLength: TEXT_LIMITS.listIntro,
+        },
     },
-    required: ["headline", "intro", "captions"],
+    required: [
+        "headline",
+        "intro",
+        "captions",
+        "topMatchesIntro",
+        "topSurprisesIntro",
+    ],
     additionalProperties: false,
 }
 

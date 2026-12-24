@@ -15,7 +15,12 @@ const {
 const { buildRatingTransfers } = require("../playerRatings/history")
 const { buildNameIndex, round } = require("../playerRatings/presentation")
 const { pickArchetypes } = require("./archetypes")
-const { awardsWonBy, buildAwards } = require("./awards")
+const {
+    awardsWonBy,
+    buildAwards,
+    topMatchesOfTheYear,
+    topSurprisesOfTheYear,
+} = require("./awards")
 const { classifyYear, hasYearStarted } = require("./period")
 const { buildRankings } = require("./rankings")
 const {
@@ -62,6 +67,43 @@ const createRoundOf = (matches, tournamentsById) => {
     }
 }
 
+const isPlayedValid = (match) => match.played !== false && match.valid !== false
+const idOf = (reference) =>
+    reference?.id === undefined || reference?.id === null
+        ? null
+        : String(reference.id)
+// Diferencia global (en goles) con la que terminó una serie a dos piernas, para
+// la VUELTA de esa serie (`event.leg === 2`). Es `null` si el partido no es una
+// vuelta o si no hay una ida y una vuelta jugadas y válidas, con los mismos
+// jugadores invertidos. La ida de la serie y el desempate no se evalúan.
+const createSeriesGapOf = (matches) => {
+    const series = new Map()
+    for (const match of matches) {
+        if (match.type !== "playoff" || !isPlayedValid(match)) continue
+        if (!Number.isInteger(match.playoff_id)) continue
+        if (match.leg !== 1 && match.leg !== 2) continue
+        const key = `${idOf(match.tournament)}:${match.playoff_id}`
+        if (!series.has(key)) series.set(key, {})
+        series.get(key)[match.leg] = match
+    }
+    const gapByMatchId = new Map()
+    for (const { 1: first, 2: second } of series.values()) {
+        if (!first || !second) continue
+        const sameUnits =
+            idOf(first.playerP1) !== null &&
+            idOf(first.playerP1) === idOf(second.playerP2) &&
+            idOf(first.playerP2) === idOf(second.playerP1)
+        if (!sameUnits) continue
+        const aggregateP1 = first.scoreP1 + second.scoreP2
+        const aggregateP2 = first.scoreP2 + second.scoreP1
+        gapByMatchId.set(
+            String(second._id),
+            Math.abs(aggregateP1 - aggregateP2)
+        )
+    }
+    return (event) =>
+        event.leg === 2 ? gapByMatchId.get(event.matchId) ?? null : null
+}
 const buildDataQuality = ({ yearEvents, undatedEvents }) => {
     // D2: sin precisión cuenta como exacta.
     const nonExactDateMatches = yearEvents.filter(
@@ -152,6 +194,13 @@ const buildYearReviewContext = ({
     const eligibleIds = eligiblePlayers.map((player) => player.id)
 
     const roundOf = createRoundOf(plainMatches, tournamentsById)
+    const seriesGapOf = createSeriesGapOf(plainMatches)
+    // Los partidos de torneos cancelados (`valid: false`) cuentan para el rating
+    // y los totales, pero no compiten por los premios de partidos ni por la
+    // lista de los mejores partidos del año.
+    const matchAwardEvents = yearEvents.filter(
+        (event) => tournamentsById.get(event.tournamentId)?.valid !== false
+    )
     const matchRef = createMatchRef({
         names,
         roundOf,
@@ -271,6 +320,8 @@ const buildYearReviewContext = ({
         names,
         roundOf,
         matchRef,
+        seriesGapOf,
+        matchAwardEvents,
     })
 
     return {
@@ -289,6 +340,19 @@ const buildYearReviewContext = ({
             awardsWon: awardsWonBy(awards, player.player.id),
         })),
         awards,
+        topMatches: topMatchesOfTheYear({
+            yearEvents: matchAwardEvents,
+            config,
+            roundOf,
+            matchRef,
+            names,
+            seriesGapOf,
+        }),
+        topSurprises: topSurprisesOfTheYear({
+            yearEvents: matchAwardEvents,
+            matchRef,
+            names,
+        }),
         dataQuality: buildDataQuality({
             yearEvents,
             undatedEvents: period.undatedEvents,
@@ -307,4 +371,9 @@ const computeContextHash = (data) => {
         .digest("hex")
 }
 
-module.exports = { buildYearReviewContext, computeContextHash, hasYearStarted }
+module.exports = {
+    buildYearReviewContext,
+    computeContextHash,
+    createSeriesGapOf,
+    hasYearStarted,
+}
