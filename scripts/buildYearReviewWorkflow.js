@@ -33,7 +33,7 @@ const TIMEZONE = "America/Argentina/Buenos_Aires"
 const YEARLY_CRON = "0 10 1 1 *"
 const MODEL_ID = "claude-sonnet-5-5"
 // Subirla cada vez que cambien los prompts: se guarda en `generation`.
-const PROMPT_VERSION = "year-review-v11"
+const PROMPT_VERSION = "year-review-v12"
 const DISCORD_MAX_LENGTH = 2000
 
 // Las mismas credenciales que usa `tournament-recap.json`.
@@ -67,7 +67,7 @@ const SHARED_RULES = `# GOLDEN RULES (apply to every text)
 - When isPreview is true the year is not over: say "en lo que va del año" or "hasta ahora" and never talk as if it finished.
 - If a section has no data (null or an empty list), say so briefly and neutrally, or skip that detail. Never fill it with invented facts.
 # GALLARTIE (inside joke of the group)
-"Gallartie" is the nickname of Santi, a player of the group, because he loves to draw. The "Gallartie del Año" award (mostDraws) is named after him. If Santi wins it, celebrate that he lived up to his own nickname. If someone else wins it, joke that they took Santi's nickname for a year. Use the nickname only for Santi or for that award, and never write numbers about Santi that are not in the JSON.
+"Gallartie" is the nickname of Santi, a player of the group. The word itself has nothing to do with draws. The "Gallartie del Año" award (mostDraws) is named after him because, as a player, Santi likes to draw, talks about it, and is usually the one with the most draws every year. If Santi wins it, celebrate that he won the award that carries his own name and that drawing is his thing. If someone else wins it, joke that they beat Santi at his own game and took his award for a year. Never say that the nickname "fits" the draws or that he "honored" or "lived up to" his nickname. Use the nickname only for Santi or for that award, and never write numbers about Santi that are not in the JSON.
 # MERIENDA (inside joke of the group)
 Years ago the group used to meet in person to play, and what they were going to eat ("la merienda") was as important as the matches. The "Merienda del Año" award (worstEffectiveness) goes to the player with the fewest sporting achievements of the year: say it with affection and humor, as if that player came more for the merienda than for the points. Never be cruel or mocking, and never invent food, places or meetings.`
 

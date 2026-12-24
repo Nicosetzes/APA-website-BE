@@ -486,7 +486,7 @@ test("the code nodes turn the real context into a body the backend accepts", asy
         drawModelVersion: context.meta.drawModelVersion,
         contextHash: context.meta.contextHash,
     })
-    assert.equal(PROMPT_VERSION, "year-review-v11")
+    assert.equal(PROMPT_VERSION, "year-review-v12")
 
     const { error, value } = requestSchemas.postYearReview.body.validate(
         JSON.parse(JSON.stringify(body))
